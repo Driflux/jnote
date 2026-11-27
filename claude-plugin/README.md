@@ -1,6 +1,6 @@
 # JNote plugin for Claude Code
 
-This folder is a Claude Code plugin with one skill, `jnote`. The skill reads notes only through the `v_notes_export` view with a read-only `sqlite3` connection, and writes JNote JSON format v1 documents into `~/.jnote/inbox/`. A JNote IntelliJ build with the inbox import notifies the user when the Tool Window opens or is re-activated, and saves nothing until they click Apply in its preview. A build without it leaves the files waiting in the inbox. The plugin never writes the database file and starts no process.
+This folder is a Claude Code plugin with one skill, `jnote`. The skill reads notes only through the `v_notes_export` view with a read-only `sqlite3` connection, and writes JNote JSON format v1 documents into `~/.jnote/inbox/`. A JNote IntelliJ build with the inbox import shows a notification about waiting inbox files when the Tool Window opens or is re-activated. The user opens the preview from that notification, and nothing is saved until they click Apply there. A build without it leaves the files waiting in the inbox. The plugin never writes the database file and starts no process.
 
 ## Install
 
