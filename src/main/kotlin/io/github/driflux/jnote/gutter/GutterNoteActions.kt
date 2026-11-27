@@ -92,7 +92,7 @@ internal class GutterNoteActions(
 
     fun delete(noteId: Long, uid: String): CompletableFuture<*> {
         val deletion = NoteDeletion(database)
-        return deletion.delete(listOf(noteId to uid)).whenComplete { deleted, error ->
+        return deletion.delete(listOf(uid)).whenComplete { deleted, error ->
             onEdt {
                 if (error != null) {
                     ToolWindowNotifier.deleteFailed(project, unwrap(error))

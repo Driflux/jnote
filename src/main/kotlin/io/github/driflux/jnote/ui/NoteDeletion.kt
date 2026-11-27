@@ -15,8 +15,8 @@ class DeletedNote(val note: Note, val tagIds: List<Long>)
 class NoteDeletion(private val database: Database) {
     private val notes = NoteRepository(database)
 
-    fun delete(targets: List<Pair<Long, String>>): CompletableFuture<List<DeletedNote>> =
-        notes.deleteReturningTagIds(targets).thenApply { rows -> rows.map { (note, tagIds) -> DeletedNote(note, tagIds) } }
+    fun delete(uids: List<String>): CompletableFuture<List<DeletedNote>> =
+        notes.deleteReturningTagIds(uids).thenApply { rows -> rows.map { (note, tagIds) -> DeletedNote(note, tagIds) } }
 
     fun undo(deleted: List<DeletedNote>): CompletableFuture<List<Note>> {
         val restored = try {
