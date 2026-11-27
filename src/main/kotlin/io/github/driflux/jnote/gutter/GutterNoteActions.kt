@@ -92,16 +92,14 @@ internal class GutterNoteActions(
 
     fun delete(noteId: Long, uid: String): CompletableFuture<*> {
         val deletion = NoteDeletion(database)
-        return deletion.delete(noteId, uid).whenComplete { deleted, error ->
+        return deletion.delete(listOf(noteId to uid)).whenComplete { deleted, error ->
             onEdt {
-                when {
-                    error != null -> ToolWindowNotifier.deleteFailed(project, unwrap(error))
-                    deleted != null -> {
-                        publishChanged()
-                        ToolWindowNotifier.deleted(project) { undo(deletion, deleted) }
-                    }
-                    else -> publishChanged()
+                if (error != null) {
+                    ToolWindowNotifier.deleteFailed(project, unwrap(error))
+                    return@onEdt
                 }
+                publishChanged()
+                if (deleted.isNotEmpty()) ToolWindowNotifier.deleted(project, deleted.size) { undo(deletion, deleted) }
             }
         }
     }
@@ -118,7 +116,7 @@ internal class GutterNoteActions(
         }
     }
 
-    private fun undo(deletion: NoteDeletion, deleted: DeletedNote) {
+    private fun undo(deletion: NoteDeletion, deleted: List<DeletedNote>) {
         deletion.undo(deleted).whenComplete { _, error ->
             onEdt { if (error == null) publishChanged() else ToolWindowNotifier.restoreFailed(project, unwrap(error)) }
         }

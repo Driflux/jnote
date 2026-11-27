@@ -15,12 +15,12 @@ class DeletedNote(val note: Note, val tagIds: List<Long>)
 class NoteDeletion(private val database: Database) {
     private val notes = NoteRepository(database)
 
-        fun delete(id: Long, uid: String): CompletableFuture<DeletedNote?> =
-        notes.deleteReturningTagIds(id, uid).thenApply { it?.let { (note, tagIds) -> DeletedNote(note, tagIds) } }
+    fun delete(targets: List<Pair<Long, String>>): CompletableFuture<List<DeletedNote>> =
+        notes.deleteReturningTagIds(targets).thenApply { rows -> rows.map { (note, tagIds) -> DeletedNote(note, tagIds) } }
 
-        fun undo(deleted: DeletedNote): CompletableFuture<Note> {
+    fun undo(deleted: List<DeletedNote>): CompletableFuture<List<Note>> {
         val restored = try {
-            notes.restore(deleted.note, deleted.tagIds)
+            notes.restoreAll(deleted.map { it.note to it.tagIds })
         } catch (e: RejectedExecutionException) {
             CompletableFuture.failedFuture(e)
         }
