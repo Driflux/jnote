@@ -19,14 +19,17 @@ object DbPathSwitcher {
     ) {
         val (target: Path, retired: Database?) = when (plan) {
             is DbPathChange.Plan.CopyThenSwitch -> plan.target to swap(service) { current ->
-                DatabaseCopier.copy(current.path, plan.target, current.database, checkCancelled) {
+                DatabaseCopier.copy(current.path, plan.target, current.database, checkCancelled, { block -> service.withActivePath { block() } }) {
                     service.replace(current, plan.target)
                 }
             }
-            is DbPathChange.Plan.SwitchToExisting -> {
-                requireUsable(plan.target)
-                checkCancelled()
-                plan.target to swap(service) { current -> service.replace(current, plan.target) }
+            is DbPathChange.Plan.SwitchToExisting -> plan.target to swap(service) { current ->
+                service.withActivePath {
+                    checkCancelled()
+                    requireUsable(plan.target)
+                    checkCancelled()
+                    service.replace(current, plan.target)
+                }
             }
             DbPathChange.Plan.NoChange, is DbPathChange.Plan.Invalid ->
                 throw IllegalArgumentException("nothing to execute for $plan")

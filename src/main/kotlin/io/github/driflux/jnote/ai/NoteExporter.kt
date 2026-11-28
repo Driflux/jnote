@@ -15,7 +15,10 @@ import java.util.concurrent.TimeoutException
 
 class ExportTargetIsDatabaseException : IllegalArgumentException("export target is the active database")
 
-class NoteExporter(private val database: Database, private val activeFile: () -> Path? = { null }) {
+class NoteExporter(
+    private val database: Database,
+    private val withActivePath: (block: (Path?) -> Unit) -> Unit = { it(null) },
+) {
     fun export(target: Path, selectedUids: Set<String>?, checkCanceled: () -> Unit): Int {
         checkCanceled()
         val snapshot = awaitJob(database.submit { c -> readSnapshot(c) }, checkCanceled)
@@ -35,8 +38,8 @@ class NoteExporter(private val database: Database, private val activeFile: () ->
         return exported.size
     }
 
-    private fun moveUnlessActiveDatabase(c: java.sql.Connection, partial: Path, target: Path) {
-        val active = activeFile() ?: connectionFile(c)
+    private fun moveUnlessActiveDatabase(c: java.sql.Connection, partial: Path, target: Path) = withActivePath { known ->
+        val active = known ?: connectionFile(c)
         if (sameFile(active, target)) throw ExportTargetIsDatabaseException()
         Files.move(partial, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
     }

@@ -12,6 +12,8 @@ class DatabaseService : Disposable {
     data class Current(val path: Path, val database: Database?)
 
     private val lock = Any()
+
+    private val pathChange = Any()
     private var path: Path? = null
     private var current: Database? = null
     private var disposed = false
@@ -38,20 +40,26 @@ class DatabaseService : Disposable {
 
     fun openDatabaseOrNull(): Database? = synchronized(lock) { current?.takeIf { it.isOpen } }
 
-    fun replace(expected: Current, newPath: Path): Boolean = synchronized(lock) {
-        if (disposed || current !== expected.database || path != expected.path) return false
-        current = null
-        path = newPath
-        true
+    fun <T> withActivePath(block: (Path) -> T): T = synchronized(pathChange) { block(currentPath()) }
+
+    fun replace(expected: Current, newPath: Path): Boolean = synchronized(pathChange) {
+        synchronized(lock) {
+            if (disposed || current !== expected.database || path != expected.path) return false
+            current = null
+            path = newPath
+            true
+        }
     }
 
     fun switchTo(newPath: Path) {
         currentPath()
-        val old = synchronized(lock) {
-            val previous = current
-            current = null
-            path = newPath
-            previous
+        val old = synchronized(pathChange) {
+            synchronized(lock) {
+                val previous = current
+                current = null
+                path = newPath
+                previous
+            }
         }
         old?.close()
     }

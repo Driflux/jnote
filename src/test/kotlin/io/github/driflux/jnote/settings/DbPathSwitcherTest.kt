@@ -1,6 +1,7 @@
 package io.github.driflux.jnote.settings
 
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.driflux.jnote.ai.NoteExporter
 import io.github.driflux.jnote.db.Database
 import io.github.driflux.jnote.db.DatabasePaths
 import io.github.driflux.jnote.db.DatabaseService
@@ -154,6 +155,120 @@ class DbPathSwitcherTest : BasePlatformTestCase() {
         assertEquals(other, service.currentPath())
         assertEquals(before, Files.size(other))
         assertFalse(Files.exists(dir.resolve("other.db.copying")))
+    }
+
+    fun testSwitchOntoTheExportTargetWaitsForTheExportMoveAndThenRefusesTheOverwrittenFile() {
+        val other = dir.resolve("other.db")
+        Database(other).use { it.submitAndWait { } }
+        val failure = exportWhileSwitching(service.database, other, DbPathChange.Plan.SwitchToExisting(other))
+
+        assertTrue(failure.toString(), failure is DbPathSwitcher.UnusableTarget)
+        assertEquals(current, service.currentPath())
+        assertEquals(current.toString(), settings.state.dbPath)
+        assertTrue(Files.readString(other).trimStart().startsWith("{"))
+    }
+
+    fun testCopyOntoTheTargetOfAnExportFromARetiredDatabaseIsRefusedInsteadOfActivatingTheExport() {
+        writeProbe()
+        val target = dir.resolve("next.db")
+        val retired = Database(dir.resolve("retired.db"))
+        try {
+            val failure = exportWhileSwitching(retired, target, DbPathChange.Plan.CopyThenSwitch(target))
+
+            assertTrue(failure.toString(), failure is java.nio.file.FileAlreadyExistsException)
+        } finally {
+            retired.close()
+        }
+        assertEquals(current, service.currentPath())
+        assertEquals(current.toString(), settings.state.dbPath)
+        assertTrue(Files.readString(target).trimStart().startsWith("{"))
+        assertEquals(1, probeCount(current))
+    }
+
+    fun testCopyWithoutASourceFileRechecksTheTargetAfterWaitingForAnExport() {
+        val target = dir.resolve("next.db")
+        val retired = Database(dir.resolve("retired.db"))
+        try {
+            val failure = exportWhileSwitching(retired, target, DbPathChange.Plan.CopyThenSwitch(target))
+
+            assertTrue(failure.toString(), failure is java.nio.file.FileAlreadyExistsException)
+        } finally {
+            retired.close()
+        }
+        assertFalse(Files.exists(current))
+        assertEquals(current, service.currentPath())
+        assertEquals(current.toString(), settings.state.dbPath)
+    }
+
+    private fun exportWhileSwitching(database: Database, target: Path, plan: DbPathChange.Plan): Throwable? {
+        var failure: Throwable? = null
+        val switching = Thread {
+            try {
+                run(plan)
+            } catch (e: Throwable) {
+                failure = e
+            }
+        }
+        try {
+            NoteExporter(database) { block ->
+                service.withActivePath { active ->
+                    switching.start()
+                    awaitWaiterOrPathChange(active)
+                    block(active)
+                }
+            }.export(target, null) {}
+        } finally {
+            switching.join(20_000)
+        }
+        assertFalse("switch did not finish", switching.isAlive)
+        return failure
+    }
+
+    private fun awaitWaiterOrPathChange(active: Path) {
+        val holder = Thread.currentThread().id
+        val threads = java.lang.management.ManagementFactory.getThreadMXBean()
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (service.currentPath() == active && threads.dumpAllThreads(false, false).none { it.lockOwnerId == holder }) {
+            check(System.nanoTime() < deadline) { "the switch neither waited for the export nor changed the path" }
+            Thread.sleep(1)
+        }
+    }
+
+    fun testSwitchCancelledWhileWaitingForThePathLockDoesNotProbeTheTarget() {
+        val other = dir.resolve("other.db")
+        Files.writeString(other, "{}")
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+        var failure: Throwable? = null
+        val switching = Thread {
+            try {
+                run(DbPathChange.Plan.SwitchToExisting(other)) { if (cancelled.get()) throw CancellationException() }
+            } catch (e: Throwable) {
+                failure = e
+            }
+        }
+        service.withActivePath { active ->
+            switching.start()
+            awaitWaiterOrPathChange(active)
+            cancelled.set(true)
+        }
+        switching.join(20_000)
+        assertFalse("switch did not finish", switching.isAlive)
+
+        assertTrue(failure.toString(), failure is CancellationException)
+        assertEquals(current, service.currentPath())
+        assertEquals(current.toString(), settings.state.dbPath)
+    }
+
+    fun testSwitchToExistingWorksWhenTheCurrentDatabaseCannotBeOpened() {
+        Files.writeString(current, "not a database")
+        org.junit.Assert.assertThrows(ExecutionException::class.java) { service.database.submit { }.get(20, TimeUnit.SECONDS) }
+        val other = dir.resolve("other.db")
+        Database(other).use { it.submitAndWait { } }
+
+        run(DbPathChange.Plan.SwitchToExisting(other))
+
+        assertEquals(other, service.currentPath())
+        assertEquals(other.toString(), settings.state.dbPath)
     }
 
     fun testExistingFileThatCannotBeOpenedAtSwitchTimeIsReportedAndNothingChanges() {
