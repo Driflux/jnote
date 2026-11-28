@@ -259,7 +259,6 @@ class JNotePanel internal constructor(
         reload()
     }
 
-    // WrapLayout은 자기의 지금 너비로 높이를 잰다. BorderLayout이 높이를 묻기 전에 이번에 받을 너비를 먼저 줘야 줄바꿈된 줄이 잘리지 않는다.
     override fun doLayout() {
         val inside = width - horizontal(insets) - horizontal(filterBar.insets)
         tagBar.setSize(inside, tagBar.height)

@@ -52,7 +52,6 @@ class HeaderLayoutTest : BasePlatformTestCase() {
         Disposer.register(testRootDisposable, it)
     }
 
-    /** Swing의 validate 한 번처럼 위에서 아래로 한 번만 배치한다. 화면이 없는 테스트에서는 validate가 배치하지 않는다. */
     private fun layOutOnce(component: Component) {
         if (component !is Container) return
         component.doLayout()
