@@ -253,8 +253,11 @@ class JNotePanel internal constructor(
         reload()
     }
 
-    private fun currentRelPath(): String? =
-        FileEditorManager.getInstance(project).selectedFiles.firstOrNull()?.let { AnchorLines.relativePath(project.basePath, it.path) }
+    private fun currentRelPath(): String? {
+        val manager = FileEditorManager.getInstance(project)
+        val file = manager.selectedEditor?.file ?: manager.selectedFiles.firstOrNull()
+        return file?.let { AnchorLines.relativePath(project.basePath, it.path) }
+    }
 
     private fun onEditorSelectionChanged() {
         if (disposed || !state.currentFileOnly) return
