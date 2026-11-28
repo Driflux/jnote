@@ -160,20 +160,30 @@ class DbPathSwitcherTest : BasePlatformTestCase() {
     fun testSwitchOntoTheExportTargetWaitsForTheExportMoveAndThenRefusesTheOverwrittenFile() {
         val other = dir.resolve("other.db")
         Database(other).use { it.submitAndWait { } }
-        var switching: CompletableFuture<Void>? = null
-        val exporter = NoteExporter(service.database) {
-            val active = service.currentPath()
-            switching = CompletableFuture.runAsync { run(DbPathChange.Plan.SwitchToExisting(other)) }
-            // 내보내기의 확인과 이동 사이에 전환이 경로를 바꿀 기회를 준다. 전환이 DB 스레드를 기다리면 경로는 그대로다
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
-            while (service.currentPath() == active && System.nanoTime() < deadline) Thread.sleep(10)
-            active
+        var failure: Throwable? = null
+        val switching = Thread {
+            try {
+                run(DbPathChange.Plan.SwitchToExisting(other))
+            } catch (e: Throwable) {
+                failure = e
+            }
+        }
+        val exporter = NoteExporter(service.database) { block ->
+            service.withActivePath { active ->
+                switching.start()
+                // 전환이 경로 잠금에서 멈추거나 경로를 바꿀 때까지 기다린 뒤에 이동한다
+                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+                while (switching.state != Thread.State.BLOCKED && service.currentPath() == active && System.nanoTime() < deadline) {
+                    Thread.sleep(1)
+                }
+                block(active)
+            }
         }
 
         exporter.export(other, null) {}
+        switching.join(20_000)
 
-        val error = org.junit.Assert.assertThrows(ExecutionException::class.java) { switching!!.get(20, TimeUnit.SECONDS) }
-        assertTrue(error.cause.toString(), error.cause is DbPathSwitcher.UnusableTarget)
+        assertTrue(failure.toString(), failure is DbPathSwitcher.UnusableTarget)
         assertEquals(current, service.currentPath())
         assertEquals(current.toString(), settings.state.dbPath)
         assertTrue(Files.readString(other).trimStart().startsWith("{"))

@@ -166,7 +166,7 @@ class NoteExporterTest {
         val target = dir.resolve("out.json")
         val threads = mutableListOf<String>()
 
-        NoteExporter(db) { threads += Thread.currentThread().name; null }.export(target, null) {}
+        NoteExporter(db) { block -> threads += Thread.currentThread().name; block(null) }.export(target, null) {}
 
         assertEquals(listOf(Database.THREAD_NAME), threads)
         assertEquals(listOf("out.json"), otherFiles())
@@ -179,7 +179,7 @@ class NoteExporterTest {
         var active: Path = dir.resolve("jnote.db")
 
         try {
-            NoteExporter(db) { active }.export(target, null) { if (otherFiles().any { it.endsWith(".tmp") }) active = target }
+            NoteExporter(db) { block -> block(active) }.export(target, null) { if (otherFiles().any { it.endsWith(".tmp") }) active = target }
             fail("expected refusal")
         } catch (_: ExportTargetIsDatabaseException) {
         }

@@ -24,8 +24,8 @@ object DbPathSwitcher {
                 }
             }
             is DbPathChange.Plan.SwitchToExisting -> plan.target to swap(service) { current ->
-                // 내보내기의 대상 확인과 이동이 같은 DB 스레드 작업이라, 대상 파일 확인과 전환도 그 스레드에서 한 작업으로 묶는다
-                onDatabaseThread(current.database) {
+                // 내보내기는 활성 경로 확인부터 파일 이동까지 이 잠금 안에서 하므로, 대상 확인과 전환도 잠금 안에서 한다
+                service.withActivePath {
                     requireUsable(plan.target)
                     checkCancelled()
                     service.replace(current, plan.target)
@@ -51,15 +51,6 @@ object DbPathSwitcher {
             throw UnusableTarget(target, e.cause ?: e)
         } finally {
             probe.close()
-        }
-    }
-
-    private fun <T> onDatabaseThread(database: Database?, block: () -> T): T {
-        if (database == null) return block()
-        try {
-            return database.runInOrder(block).get()
-        } catch (e: ExecutionException) {
-            throw e.cause ?: e
         }
     }
 

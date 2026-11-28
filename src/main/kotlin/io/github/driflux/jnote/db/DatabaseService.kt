@@ -12,6 +12,9 @@ class DatabaseService : Disposable {
     data class Current(val path: Path, val database: Database?)
 
     private val lock = Any()
+
+    // 경로 변경과, 활성 경로를 읽고 그 판단에 기대는 작업을 직렬화한다. 순서는 항상 pathChange 다음 lock이다
+    private val pathChange = Any()
     private var path: Path? = null
     private var current: Database? = null
     private var disposed = false
@@ -38,20 +41,27 @@ class DatabaseService : Disposable {
 
     fun openDatabaseOrNull(): Database? = synchronized(lock) { current?.takeIf { it.isOpen } }
 
-    fun replace(expected: Current, newPath: Path): Boolean = synchronized(lock) {
-        if (disposed || current !== expected.database || path != expected.path) return false
-        current = null
-        path = newPath
-        true
+    /** [block]이 끝날 때까지 활성 경로가 바뀌지 않는다. [lock]을 잡지 않으므로 [database] 호출은 기다리지 않는다. */
+    fun <T> withActivePath(block: (Path) -> T): T = synchronized(pathChange) { block(currentPath()) }
+
+    fun replace(expected: Current, newPath: Path): Boolean = synchronized(pathChange) {
+        synchronized(lock) {
+            if (disposed || current !== expected.database || path != expected.path) return false
+            current = null
+            path = newPath
+            true
+        }
     }
 
     fun switchTo(newPath: Path) {
         currentPath()
-        val old = synchronized(lock) {
-            val previous = current
-            current = null
-            path = newPath
-            previous
+        val old = synchronized(pathChange) {
+            synchronized(lock) {
+                val previous = current
+                current = null
+                path = newPath
+                previous
+            }
         }
         old?.close()
     }
