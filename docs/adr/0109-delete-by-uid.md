@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-27
 - Issue: #109
-- PR: linked from issue #109
+- PR: #141
 
 ## Context
 The Tool Window's Delete button and Delete key, and the gutter preview's Delete, find the note by its numeric id. Since PR #89 (ADR 0023) the delete also passes the uid and skips the row when the row with that id has another uid, and ADR 0121 keeps that check as a list of `(id, uid)` pairs. Without that check, between a DB path switch and the next list reload, the selected row still holds an id from the old database. If the new database has a note with the same id, that note was deleted instead. SQLite also reuses the highest id after a delete (the `note` table has no `AUTOINCREMENT`), so the same can happen across IDE processes sharing one database. The id is only a lookup key that has to be confirmed by the uid, so every caller carries two values for one identity.
