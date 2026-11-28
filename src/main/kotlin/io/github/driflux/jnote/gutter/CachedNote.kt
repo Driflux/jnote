@@ -6,13 +6,14 @@ import io.github.driflux.jnote.model.Tag
 
 /**
  * 거터가 메모리에 들고 있는 노트 한 건. 마우스를 올렸을 때 보이는 미리보기(이슈 23)가
- * DB를 다시 읽지 않도록 제목, 본문, 태그, AI 출처, 상태, 줄 범위, 스니펫 앞부분을 모두 담는다.
+ * DB를 다시 읽지 않도록 제목, 본문 미리보기, 태그, AI 출처, 상태, 줄 범위, 스니펫 앞부분을 모두 담는다.
+ * 본문은 백그라운드 로드에서 미리 잘라 두어, EDT가 긴 본문을 훑지 않는다(이슈 133).
  */
 data class CachedNote(
     val id: Long,
     val uid: String,
     val title: String,
-    val body: String,
+    val bodyPreview: String,
     val tags: List<String>,
     val aiSource: String?,
     val status: NoteStatus,
@@ -34,7 +35,7 @@ data class CachedNote(
                 id = note.id,
                 uid = note.uid,
                 title = note.title,
-                body = note.body,
+                bodyPreview = NotePreviewText.body(note.body),
                 tags = tags.map { it.name },
                 aiSource = note.aiSource,
                 status = note.status,
