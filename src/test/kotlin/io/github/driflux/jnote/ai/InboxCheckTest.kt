@@ -43,7 +43,7 @@ class InboxCheckTest : BasePlatformTestCase() {
         { _, files -> Notification("JNote", "t", "c", NotificationType.INFORMATION).also { shown += files to it } },
     )
 
-    fun testNotifiesOncePerSetOfFiles() {
+    fun testEveryActivationReplacesTheNotificationWithoutStacking() {
         val check = check()
         check.request(project)
         assertTrue("empty inbox shows nothing", shown.isEmpty())
@@ -51,16 +51,32 @@ class InboxCheckTest : BasePlatformTestCase() {
         put("a.json")
         check.request(project)
         check.request(project)
-        assertEquals(1, shown.size)
+        check.request(project)
+
+        assertEquals(3, shown.size)
+        assertEquals("exactly one live notification", 1, shown.count { !it.second.isExpired })
+        assertFalse("the newest one is live", shown.last().second.isExpired)
 
         put("b.json")
         check.request(project)
-        assertEquals(2, shown.size)
-        assertTrue("the older notification is replaced", shown[0].second.isExpired)
-        assertEquals(listOf("a.json", "b.json"), shown[1].first.map { it.path.fileName.toString() })
+        assertEquals(4, shown.size)
+        assertEquals(1, shown.count { !it.second.isExpired })
+        assertEquals(listOf("a.json", "b.json"), shown.last().first.map { it.path.fileName.toString() })
     }
 
-    fun testDismissedNotificationComesBackOnTheNextFocus() {
+    fun testBannerOnlyDismissalComesBackOnTheNextActivation() {
+        val check = check()
+        put("a.json")
+        check.request(project)
+        shown.single().second.hideBalloon()
+
+        check.request(project)
+
+        assertEquals(2, shown.size)
+        assertEquals(1, shown.count { !it.second.isExpired })
+    }
+
+    fun testExpiredNotificationComesBackOnTheNextActivation() {
         val check = check()
         put("a.json")
         check.request(project)
@@ -92,7 +108,33 @@ class InboxCheckTest : BasePlatformTestCase() {
         while (queued.isNotEmpty()) queued.removeFirst().run()
 
         assertEquals("one scan plus one coalesced rescan", 2, scans)
-        assertEquals(1, shown.size)
+        assertEquals(2, shown.size)
+        assertEquals(1, shown.count { !it.second.isExpired })
+    }
+
+    fun testRequestsFromDifferentProjectsDuringAScanAreAllServed() {
+        val check = check(Executor { queued.addLast(it) })
+        put("a.json")
+        val other = com.intellij.testFramework.PlatformTestUtil.loadAndOpenProject(Files.createDirectories(root.resolve("other")), testRootDisposable)
+
+        check.request(other)
+        check.request(project)
+        check.request(other)
+        while (queued.isNotEmpty()) queued.removeFirst().run()
+
+        assertEquals(3, shown.size)
+        assertEquals("both windows have a live notification", 2, shown.count { !it.second.isExpired })
+    }
+
+    fun testClosingAProjectExpiresItsNotification() {
+        val check = check()
+        put("a.json")
+        val other = com.intellij.testFramework.PlatformTestUtil.loadAndOpenProject(Files.createDirectories(root.resolve("other")), testRootDisposable)
+        check.request(other)
+
+        com.intellij.openapi.project.ex.ProjectManagerEx.getInstanceEx().closeAndDispose(other)
+
+        assertTrue(shown.single().second.isExpired)
     }
 
     fun testFailingNotificationDoesNotBlockLaterChecks() {
@@ -122,7 +164,8 @@ class InboxCheckTest : BasePlatformTestCase() {
         check.request(other)
         check.request(project)
 
-        assertEquals(2, shown.size)
+        assertEquals(3, shown.size)
+        assertEquals(2, shown.count { !it.second.isExpired })
     }
 
     fun testFactoryChecksTheInboxWhenItsWindowIsActivated() {

@@ -97,7 +97,6 @@ class NewFreeNoteActionTest : BasePlatformTestCase() {
         assertEquals("select 1", note.body)
         assertEquals(1, published.get())
         assertEquals(NotificationType.INFORMATION, notifications.single().type)
-        // 다른 프로젝트에서도 보이는지는 목록 쿼리가 프로젝트 키와 상관없이 FREE를 돌려주는지로 확인한다
         assertEquals(listOf(note), repo.list("another/project", false).get())
     }
 

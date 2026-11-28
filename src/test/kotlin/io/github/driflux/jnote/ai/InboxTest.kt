@@ -39,4 +39,17 @@ class InboxTest {
         assertEquals(11L, files[0].size)
     }
 
+    @Test fun scanIgnoresSymbolicLinks() {
+        val target = root.resolve("outside.json").also { Files.writeString(it, "{}") }
+        put("real.json")
+        val link = inbox.dir.resolve("link.json")
+        try {
+            Files.createSymbolicLink(link, target)
+        } catch (_: UnsupportedOperationException) {
+            return
+        }
+
+        assertEquals(listOf("real.json"), inbox.scan().map { it.path.fileName.toString() })
+    }
+
 }
