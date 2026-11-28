@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-27
 - Issue: #119
-- PR: TBD
+- PR: #147
 
 ## Context
 "Copy as Markdown" (ADR 0019, intent.md section 10.4) writes each selected note as a heading, the location, the snippet, and the note text, and joins the notes with a blank line. The snippet sits in a fenced block that is one backtick longer than its longest backtick run, but the note text was added as it is. Note text in JNote is plain text with no Markdown rendering (intent.md, "Note text is plain text"), so people write whatever they like in it, code included.
