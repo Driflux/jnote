@@ -174,7 +174,6 @@ class NoteRepository(
 
     fun restore(note: Note, tagIds: List<Long>): CompletableFuture<Note> = restoreAll(listOf(note to tagIds)).thenApply { it.single() }
 
-    /** 지운 노트들을 한 트랜잭션으로 되살린다. 하나라도 실패하면 아무것도 되살리지 않는다. */
     fun restoreAll(deleted: List<Pair<Note, List<Long>>>): CompletableFuture<List<Note>> = database.submit { c ->
         c.autoCommit = false
         try {
@@ -208,7 +207,6 @@ class NoteRepository(
                     }
                 }
             }
-            // 커밋 뒤에 읽으면 그 사이 다른 IDE 프로세스가 지운 행 때문에 되살린 것을 실패로 알릴 수 있다
             val restored = deleted.map { (note, _) -> requireNotNull(findById(c, note.id)) }
             c.commit()
             restored

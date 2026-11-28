@@ -323,7 +323,6 @@ class JNotePanel internal constructor(
         })
     }
 
-    // 상세가 지금 선택한 노트를 보일 때만 누른다. 새 선택을 읽는 중이면 예전 노트에 작동하지 않게 한다.
     private fun clickShown(button: JButton) {
         val selectedUid = list.selectedValue?.summary?.uid
         if (selectedUid != null && selectedUid == shownDetailUid && detail.isVisible && button.isVisible) button.doClick(0)
