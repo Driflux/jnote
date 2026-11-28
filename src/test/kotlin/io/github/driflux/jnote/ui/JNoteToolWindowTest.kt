@@ -17,6 +17,7 @@ import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.ui.SimpleColoredComponent
 import io.github.driflux.jnote.JNoteBundle
+import io.github.driflux.jnote.NoteSelectRequested
 import io.github.driflux.jnote.NotesChanged
 import io.github.driflux.jnote.ai.ExportSelectedNotesAction
 import io.github.driflux.jnote.ai.SelectedNotes
@@ -140,6 +141,18 @@ class JNoteToolWindowTest : BasePlatformTestCase() {
 
         Disposer.dispose(panel)
         assertFalse("a closed list leaves no selection behind", fromEditor(registered).presentation.isEnabled)
+    }
+
+    fun testSelectRequestQueuedBeforeDisposeLeavesNoSelectionBehind() {
+        val note = repo.create(NewNote.free("pick me")).get()
+        val panel = newPanel()
+        awaitUntil("list loaded") { panel.list.model.size == 1 }
+
+        ApplicationManager.getApplication().messageBus.syncPublisher(NoteSelectRequested.TOPIC).noteSelectRequested(project, note.id)
+        Disposer.dispose(panel)
+        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+
+        assertTrue("a disposed list does not apply a queued request", panel.list.isSelectionEmpty)
     }
 
     fun testSelectionKeptForExportDropsNotesGoneAfterAReload() {
