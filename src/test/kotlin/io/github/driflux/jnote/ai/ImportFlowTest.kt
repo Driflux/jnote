@@ -74,7 +74,7 @@ class ImportFlowTest : BasePlatformTestCase() {
 
     // 문서 단계 검사를 건너뛰어 반복 uid가 엔진까지 가게 한다
     private val passThrough = { sources: List<ImportSource>, _: () -> Unit ->
-        PreparedImport(sources.flatMap { (NoteFormatCodec.decode(it.read()) as DecodeResult.Decoded).notes }, emptyList())
+        PreparedImport(sources.flatMap { (NoteFormatCodec.decode(it.read()) as DecodeResult.Decoded).notes }, emptyList(), sources.indices.toSet())
     }
 
     private fun titles() = repo.list(null, allProjects = true).get().map { it.title }.sorted()
@@ -204,6 +204,7 @@ class ImportFlowTest : BasePlatformTestCase() {
 
         assertEquals(listOf("kept"), titles())
         assertEquals(listOf(listOf(ImportProblem.RepeatedUid("twin"))), askedProblems)
+        assertEquals(listOf(ImportOutcome.Finished(ImportResult(1, 0, 0), setOf(0, 1))), outcomes)
         val shown = notifications.single()
         assertEquals(NotificationType.WARNING, shown.type)
         assertTrue(shown.content, shown.content.contains(JNoteBundle.message("import.problem.repeatedUid", "twin")))
@@ -216,6 +217,7 @@ class ImportFlowTest : BasePlatformTestCase() {
 
         assertTrue(asked.isEmpty())
         assertEquals(emptyList<String>(), titles())
+        assertEquals(listOf(ImportOutcome.Finished(ImportResult(0, 0, 0), setOf(0, 1))), outcomes)
         val shown = notifications.single()
         assertEquals(NotificationType.WARNING, shown.type)
         assertEquals(JNoteBundle.message("notification.import.nothing.title"), shown.title)
@@ -240,7 +242,7 @@ class ImportFlowTest : BasePlatformTestCase() {
         val reason = JNoteBundle.message("import.problem.repeatedUid", "twin")
         val content = notifications.single().content
         assertEquals(content, 1, content.split(reason).size - 1)
-        assertEquals(listOf(ImportResult(0, 1, 0)), applied)
+        assertEquals(listOf(ImportOutcome.Finished(ImportResult(0, 1, 0), setOf(0, 1))), outcomes)
     }
 
     fun testFileActionIsRegisteredAndPassesTheChosenFile() {
