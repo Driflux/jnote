@@ -14,6 +14,8 @@
 - `ImportPreparation` keeps its check. It sees what the engine cannot: the document names, and the uids of items the codec rejected. A valid note that shares its uid with a rejected item in another document stays skipped, as before.
 - `ImportProblem` no longer declares `document` on the interface. Nothing read it through the interface, and the engine knows no document name for a repeated uid. Each document-level variant keeps its own `document` property.
 - `ImportFlow` takes the preparation step as a constructor parameter (default `ImportPreparation::prepare`), like `importer` and `askApproval`. The tests use it to send a repeated uid past the preparation step.
+- The merge lives in one private `ImportFlow.problems(prepared, plan)`, so the engine's skipped uids are reported alongside the document-stage problems in every path through the flow and no note drops silently.
+- Tests pass a `prepare` that skips the document-stage checks (decode only), so a repeated uid reaches the engine.
 - New strings `import.problem.repeatedUid` in the English and Korean bundles.
 
 ## Alternatives considered
