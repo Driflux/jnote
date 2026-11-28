@@ -58,6 +58,7 @@ import java.awt.KeyboardFocusManager
 import java.beans.PropertyChangeListener
 import java.awt.FlowLayout
 import java.awt.Insets
+import java.awt.Window
 import java.awt.event.ActionEvent
 import java.awt.event.KeyEvent
 import java.awt.datatransfer.StringSelection
@@ -290,9 +291,11 @@ class JNotePanel internal constructor(
     internal fun onApplicationActivated(
         frame: Component?,
         focusOwner: Component? = KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner,
+        restoredOwner: Component? = frame?.let { it as? Window ?: SwingUtilities.getWindowAncestor(it) }?.mostRecentFocusOwner,
+        permanentOwner: Component? = KeyboardFocusManager.getCurrentKeyboardFocusManager().permanentFocusOwner,
     ) {
         if (disposed || (frame != null && !SwingUtilities.isDescendingFrom(this, frame))) return
-        if (FocusEntry.inside(this, focusOwner)) reloadOnFocus()
+        if (FocusEntry.inside(this, focusOwner ?: restoredOwner ?: permanentOwner)) reloadOnFocus()
     }
 
     private fun reloadOnFocus() {
