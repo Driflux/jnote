@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-29
 - Issue: #151
-- PR: #TBD
+- PR: #160
 
 ## Context
 Before every import, `NoteImporter.backup()` writes the database with `VACUUM INTO` to a temp file and moves it over `<name>.pre-import.bak` with `REPLACE_EXISTING` (ADR 0017, intent.md section 10.3). The DB-path setting accepts any writable JNote database whatever its name. Another IDE could therefore use `jnote.pre-import.bak` as its live database. An import into `jnote.db` in the same folder would then replace that database. On Unix the other IDE keeps writing to the old inode, while the path now points at a different file.
