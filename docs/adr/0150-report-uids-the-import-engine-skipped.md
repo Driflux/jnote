@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-29
 - Issue: #150
-- PR: #TBD
+- PR: #159
 
 ## Context
 `NoteImporter.plan` skips every copy of a uid that appears more than once in the batch and lists those notes in `ImportPlan.skippedDuplicates`. `ImportFlow` read neither the list nor its size. Today the list is always empty in the flow, because `ImportPreparation` already drops every uid that two documents share, and the codec drops a uid repeated inside one document. Two layers enforce the same rule, and if a notes list ever reached the engine without that preparation, the flow would drop notes without telling the user.
