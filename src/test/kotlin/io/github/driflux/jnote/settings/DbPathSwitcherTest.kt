@@ -1,6 +1,7 @@
 package io.github.driflux.jnote.settings
 
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.driflux.jnote.ai.NoteExporter
 import io.github.driflux.jnote.db.Database
 import io.github.driflux.jnote.db.DatabasePaths
 import io.github.driflux.jnote.db.DatabaseService
@@ -11,6 +12,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 class DbPathSwitcherTest : BasePlatformTestCase() {
     private lateinit var dir: Path
@@ -154,6 +156,30 @@ class DbPathSwitcherTest : BasePlatformTestCase() {
         assertEquals(other, service.currentPath())
         assertEquals(before, Files.size(other))
         assertFalse(Files.exists(dir.resolve("other.db.copying")))
+    }
+
+    fun testSwitchOntoTheExportTargetWaitsForTheExportMoveAndThenRefusesTheOverwrittenFile() {
+        val other = dir.resolve("other.db")
+        Database(other).use { it.submitAndWait { } }
+        var switching: CompletableFuture<Void>? = null
+        val exporter = NoteExporter(service.database) {
+            val active = service.currentPath()
+            switching = CompletableFuture.runAsync { run(DbPathChange.Plan.SwitchToExisting(other)) }
+            // 내보내기의 확인과 이동 사이에 전환이 끝날 기회를 준다. 전환이 DB 스레드를 기다리면 여기서 끝나지 않는다
+            try {
+                switching!!.get(1, TimeUnit.SECONDS)
+            } catch (_: TimeoutException) {
+            }
+            active
+        }
+
+        exporter.export(other, null) {}
+
+        val error = org.junit.Assert.assertThrows(ExecutionException::class.java) { switching!!.get(20, TimeUnit.SECONDS) }
+        assertTrue(error.cause.toString(), error.cause is DbPathSwitcher.UnusableTarget)
+        assertEquals(current, service.currentPath())
+        assertEquals(current.toString(), settings.state.dbPath)
+        assertTrue(Files.readString(other).trimStart().startsWith("{"))
     }
 
     fun testExistingFileThatCannotBeOpenedAtSwitchTimeIsReportedAndNothingChanges() {
