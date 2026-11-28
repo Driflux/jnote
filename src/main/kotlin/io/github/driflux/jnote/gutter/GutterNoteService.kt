@@ -150,6 +150,7 @@ internal class GutterNoteService(private val project: Project) : Disposable, Pre
             if (same) return now.database
             cache.clear()
             positions.clear()
+            bars.forgetAll()
             failureReported.set(false)
             return now.database
         }

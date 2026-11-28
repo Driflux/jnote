@@ -671,6 +671,21 @@ class NoteLineMarkerProviderTest : BasePlatformTestCase() {
         assertEquals(listOf("new database"), gutter.notesFor(file, "src/GutterA.txt")!!.notes.map { it.title })
     }
 
+    fun testSwitchingToADatabaseWithoutNotesForTheFileRemovesTheOldBars() {
+        openFile("GutterBarsSwitch.txt", lines(20))
+        note("GutterBarsSwitch.txt", 3, 7, "old database")
+        loadedMarkers()
+        settle()
+        assertEquals(listOf(3 to 7), barLines())
+
+        dbService.switchTo(Files.createTempDirectory(dir, "empty").resolve("jnote.db"))
+        assertTrue(directPass().isEmpty())
+        settle()
+        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+
+        assertTrue(barHighlighters().isEmpty())
+    }
+
     fun testALoadFailureIsReportedOnceWithEscapedText() {
         val shown = captureNotifications()
         val broken = dir.resolve("broken.db")

@@ -64,6 +64,11 @@ internal class RangeBars(private val project: Project) {
         applied.keys.toList().forEach(::removeAll)
     }
 
+    fun forgetAll() {
+        requested.clear()
+        runOnEdt(::clear)
+    }
+
     fun dispose() {
         disposed = true
         runOnEdt(::clear)
