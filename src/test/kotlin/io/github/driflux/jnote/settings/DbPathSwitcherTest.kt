@@ -160,33 +160,64 @@ class DbPathSwitcherTest : BasePlatformTestCase() {
     fun testSwitchOntoTheExportTargetWaitsForTheExportMoveAndThenRefusesTheOverwrittenFile() {
         val other = dir.resolve("other.db")
         Database(other).use { it.submitAndWait { } }
-        var failure: Throwable? = null
-        val switching = Thread {
-            try {
-                run(DbPathChange.Plan.SwitchToExisting(other))
-            } catch (e: Throwable) {
-                failure = e
-            }
-        }
-        val exporter = NoteExporter(service.database) { block ->
-            service.withActivePath { active ->
-                switching.start()
-                // 전환이 경로 잠금에서 멈추거나 경로를 바꿀 때까지 기다린 뒤에 이동한다
-                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-                while (switching.state != Thread.State.BLOCKED && service.currentPath() == active && System.nanoTime() < deadline) {
-                    Thread.sleep(1)
-                }
-                block(active)
-            }
-        }
-
-        exporter.export(other, null) {}
-        switching.join(20_000)
+        val failure = exportWhileSwitching(service.database, other, DbPathChange.Plan.SwitchToExisting(other))
 
         assertTrue(failure.toString(), failure is DbPathSwitcher.UnusableTarget)
         assertEquals(current, service.currentPath())
         assertEquals(current.toString(), settings.state.dbPath)
         assertTrue(Files.readString(other).trimStart().startsWith("{"))
+    }
+
+    fun testCopyOntoTheTargetOfAnExportFromARetiredDatabaseIsRefusedInsteadOfActivatingTheExport() {
+        writeProbe()
+        val target = dir.resolve("next.db")
+        val retired = Database(dir.resolve("retired.db"))
+        try {
+            val failure = exportWhileSwitching(retired, target, DbPathChange.Plan.CopyThenSwitch(target))
+
+            assertTrue(failure.toString(), failure is java.nio.file.FileAlreadyExistsException)
+        } finally {
+            retired.close()
+        }
+        assertEquals(current, service.currentPath())
+        assertEquals(current.toString(), settings.state.dbPath)
+        assertTrue(Files.readString(target).trimStart().startsWith("{"))
+        assertEquals(1, probeCount(current))
+    }
+
+    /**
+     * [database]에서 [target]으로 내보내되, 확인과 이동 사이에서 [plan]을 실행하고 그 전환의 예외를 돌려준다.
+     * 전환이 이 경로 잠금을 기다리기 시작하거나 경로를 바꾼 것을 본 뒤에 이동한다.
+     */
+    private fun exportWhileSwitching(database: Database, target: Path, plan: DbPathChange.Plan): Throwable? {
+        var failure: Throwable? = null
+        val switching = Thread {
+            try {
+                run(plan)
+            } catch (e: Throwable) {
+                failure = e
+            }
+        }
+        NoteExporter(database) { block ->
+            service.withActivePath { active ->
+                switching.start()
+                awaitWaiterOrPathChange(active)
+                block(active)
+            }
+        }.export(target, null) {}
+        switching.join(20_000)
+        assertFalse("switch did not finish", switching.isAlive)
+        return failure
+    }
+
+    private fun awaitWaiterOrPathChange(active: Path) {
+        val holder = Thread.currentThread().id
+        val threads = java.lang.management.ManagementFactory.getThreadMXBean()
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (service.currentPath() == active && threads.dumpAllThreads(false, false).none { it.lockOwnerId == holder }) {
+            check(System.nanoTime() < deadline) { "the switch neither waited for the export nor changed the path" }
+            Thread.sleep(1)
+        }
     }
 
     fun testSwitchToExistingWorksWhenTheCurrentDatabaseCannotBeOpened() {

@@ -18,16 +18,24 @@ object DatabaseCopier {
      * 없으면 호출 스레드에서 복사하며, 원본이 없으면 아무것도 만들지 않고 commit만 부른다.
      * [checkCancelled]는 옮기기 전까지만 주기적으로 불리며, 취소하려면 예외를 던진다.
      * commit이 false를 돌려주거나 실패하면 복사본을 지운다.
+     * 마지막 대상 확인, 옮기기, commit은 [exclusive] 안에서 실행된다.
      */
-    fun copy(source: Path, target: Path, openDatabase: Database?, checkCancelled: () -> Unit, commit: () -> Boolean): Boolean {
+    fun copy(
+        source: Path,
+        target: Path,
+        openDatabase: Database?,
+        checkCancelled: () -> Unit,
+        exclusive: (() -> Boolean) -> Boolean = { it() },
+        commit: () -> Boolean,
+    ): Boolean {
         if (openDatabase == null) {
             checkpointLeftoverWal(source)
-            return copyFile(source, target, checkCancelled, commit)
+            return copyFile(source, target, checkCancelled, exclusive, commit)
         }
         try {
             return openDatabase.submit { connection ->
                 WalCheckpoint.truncateOrFail(connection)
-                copyFile(source, target, checkCancelled, commit).also { committed ->
+                copyFile(source, target, checkCancelled, exclusive, commit).also { committed ->
                     // 이 작업 뒤에 이미 줄 선 쓰기가 전환 뒤 옛 파일에만 남지 않도록, 옛 연결은 쓰기를 거부하게 한다
                     if (committed) connection.createStatement().use { it.execute("PRAGMA query_only = ON") }
                 }
@@ -46,14 +54,19 @@ object DatabaseCopier {
         connection.use { WalCheckpoint.truncateOrFail(it) }
     }
 
-    private fun copyFile(source: Path, target: Path, checkCancelled: () -> Unit, commit: () -> Boolean): Boolean {
+    private fun copyFile(
+        source: Path,
+        target: Path,
+        checkCancelled: () -> Unit,
+        exclusive: (() -> Boolean) -> Boolean,
+        commit: () -> Boolean,
+    ): Boolean {
         requireNothingAt(target)
         if (!Files.exists(source)) return commit()
         val parent = target.toAbsolutePath().parent
         Files.createDirectories(parent)
         // 임시 파일에 다 쓴 뒤 한 번에 옮겨, 대상 경로가 중간 상태로 보이는 일이 없게 한다
         val temp = Files.createTempFile(parent, target.fileName.toString(), ".copying")
-        var moved = false
         try {
             Files.newInputStream(source).use { input ->
                 Files.newOutputStream(temp).use { output ->
@@ -67,6 +80,16 @@ object DatabaseCopier {
                 }
             }
             checkCancelled()
+        } catch (e: Throwable) {
+            Files.deleteIfExists(temp)
+            throw e
+        }
+        return exclusive { moveThenCommit(temp, target, commit) }
+    }
+
+    private fun moveThenCommit(temp: Path, target: Path, commit: () -> Boolean): Boolean {
+        var moved = false
+        try {
             // ATOMIC_MOVE는 있는 파일을 덮어쓰므로, 복사하는 사이 누가 만들었는지 옮기기 직전에 다시 본다
             requireNothingAt(target)
             Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE)

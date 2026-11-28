@@ -12,8 +12,9 @@ So a switch onto the export target could land between the export's check and its
 
 ## Decision
 - `DatabaseService` gets a second lock, `pathChange`, and `withActivePath(block)`. The block receives the active path and the path cannot change until the block returns. `replace` and `switchTo` take `pathChange` before the existing `lock`. The `database` getter and `current()` take only `lock`, so they never wait for a block (the EDT never waits on an export or a switch).
-- `NoteExporter` takes `withActivePath` instead of an `activeFile` getter. Its move job reads the active path, compares it with the target and moves the file inside one `withActivePath` block. `ExportNotesTask` passes `service::withActivePath`.
+- `NoteExporter` takes `withActivePath` instead of an `activeFile` getter. Its move job reads the active path, compares it with the target and moves the file inside one `withActivePath` block. `ExportNotesTask` passes `service.withActivePath`.
 - `DbPathSwitcher` runs the whole `SwitchToExisting` step inside `withActivePath`: `requireUsable(target)`, `checkCancelled()`, then `replace`. The existing `swap` loop still retries when `replace` returns false.
+- `CopyThenSwitch` takes the same lock inside the copy job on the DB thread, only around the last `requireNothingAt`, the move of the finished copy onto the target, and `replace` (with the cleanup when `replace` fails). `DatabaseCopier.copy` gets an `exclusive` wrapper parameter for that. Writing the temp copy stays outside the lock. The caller thread never holds the lock while it waits for the copy job, because an export move queued on the same executor would then wait for the lock while the copy job waits behind it.
 - The target check is inside the lock together with `replace`. Locking only `replace` leaves this order: the switch checks the target, the export moves JSON onto it, then `replace` makes the JSON file the active database. With the check inside, the switch sees the JSON file and is refused with the existing `UnusableTarget` notification.
 
 ## Alternatives considered
@@ -24,10 +25,10 @@ So a switch onto the export target could land between the export's check and its
 
 ## Consequences
 - Pros
-  - The active path cannot change between an export's check and its move, whichever executor the export runs on. Either the export moves first and the switch then refuses the overwritten file, or the switch lands first and the export refuses the active database.
+  - The active path cannot change between an export's check and its move, whichever executor the export runs on, for both kinds of switch. Either the export moves first and the switch then refuses the overwritten file, or the switch lands first and the export refuses the active database.
   - A switch to an existing file does not touch the old database, so it still works when the old file cannot be opened.
 - Cons and what we accept
   - The target check (header read and the open-and-migrate probe) holds `pathChange` while it runs. An export reaching its move step waits for it. Both run in background tasks.
-  - `CopyThenSwitch` is unchanged. Its move of the copy and `replace` are not inside `withActivePath`, so an export to the same new path on another executor could overwrite the copy before `replace`. That needs an export job on a retired executor and a user who exports to the path they are copying the database to.
+  - A copy whose target an export has just written fails with the existing "file already exists" error instead of switching.
 - Follow-up work
   - None.
