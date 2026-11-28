@@ -16,6 +16,9 @@ import java.util.concurrent.CompletableFuture
 class JNoteConfigurable : BoundConfigurable(JNoteBundle.message("settings.displayName")) {
     internal var loadSettings: () -> Unit = { DbPathSettings.getInstance() }
 
+    internal var loadStep: CompletableFuture<Void> = CompletableFuture.completedFuture(null)
+        private set
+
     private var loaded = false
     private var generation = 0
 
@@ -32,7 +35,7 @@ class JNoteConfigurable : BoundConfigurable(JNoteBundle.message("settings.displa
                 )
                 .validationOnInput { field -> invalidMessage(field.text)?.let { error(it) } }
                 .validationOnApply { field -> invalidMessage(field.text)?.let { error(it) } }
-            CompletableFuture.runAsync(loadSettings, AppExecutorUtil.getAppExecutorService())
+            loadStep = CompletableFuture.runAsync(loadSettings, AppExecutorUtil.getAppExecutorService())
                 .thenRunAsync({
                     if (current != generation) return@thenRunAsync
                     loaded = true

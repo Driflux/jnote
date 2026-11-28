@@ -145,21 +145,14 @@ class JNoteConfigurableTest : BasePlatformTestCase() {
 
     fun testDisposingBeforeTheSettingArrivesDropsTheLoad() {
         val release = CountDownLatch(1)
-        val read = CountDownLatch(1)
         val configurable = JNoteConfigurable()
-        configurable.loadSettings = {
-            release.await(10, TimeUnit.SECONDS)
-            read.countDown()
-        }
+        configurable.loadSettings = { release.await(10, TimeUnit.SECONDS) }
         val field = fieldOf(configurable)
         configurable.disposeUIResources()
 
         release.countDown()
-        assertTrue(read.await(10, TimeUnit.SECONDS))
-        repeat(20) {
-            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
-            Thread.sleep(10)
-        }
+        PlatformTestUtil.waitWithEventsDispatching("load step did not finish", { configurable.loadStep.isDone }, 10)
+        configurable.loadStep.join()
 
         assertFalse(field.isEnabled)
         assertEquals("", field.text)
