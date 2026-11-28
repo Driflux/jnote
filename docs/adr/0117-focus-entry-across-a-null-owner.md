@@ -3,13 +3,13 @@
 - Status: Proposed
 - Date: 2026-11-27
 - Issue: #117
-- PR: linked from issue #117
+- PR: #138
 
 ## Context
 The Tool Window rereads the notes when focus enters JNote from outside (ADR 0020). `FocusEntry.entered(panel, old, new)` compared only the two owners of one `permanentFocusOwner` change. A move inside the panel can be reported as two changes, `list -> null` and then `null -> searchField`. The second one looked like an entry from nowhere, so the panel read the database again although focus never left. The cost is one extra summary query, with no wrong result.
 
 ## Decision
-`FocusEntry` becomes a small class per panel that remembers whether focus was last known to be inside the panel. A non-null owner, old or new, sets that memory; when the old owner is null, the memory stands in for it, and a change to a null owner keeps what the old owner said. With a non-null old owner the result is the same as before.
+`FocusEntry` becomes a small class per panel that remembers whether focus was last known to be inside the panel. `FocusEntry` answers one question, whether focus came into the panel from outside, and the memory exists because a move can be reported through null as `list -> null -> searchField`. A non-null owner, old or new, sets that memory; when the old owner is null, the memory stands in for it, and a change to a null owner keeps what the old owner said. With a non-null old owner the result is the same as before.
 
 ## Alternatives considered
 - **Compare the focus event's opposite component.** The panel listens to the `permanentFocusOwner` property, which gives no transfer source, and adding a `FocusEvent` listener on every component costs more. Rejected.
