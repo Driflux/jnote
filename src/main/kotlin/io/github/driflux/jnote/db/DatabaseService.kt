@@ -22,10 +22,12 @@ class DatabaseService : Disposable {
 
     internal var defaultPath: () -> Path = DatabasePaths::default
 
+    internal var closeTimeoutMillis: Long = Database.CLOSE_TIMEOUT_MS
+
     val database: Database
         get() = synchronized(lock) {
             check(!disposed) { "DatabaseService is disposed" }
-            current ?: Database(path?.let { known -> { known } } ?: ::resolveDefault).also { current = it }
+            current ?: Database(path?.let { known -> { known } } ?: ::resolveDefault, closeTimeoutMillis).also { current = it }
         }
 
     fun currentPath(): Path = synchronized(lock) { path } ?: resolveDefault()
