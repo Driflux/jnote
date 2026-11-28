@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-29
 - Issue: #130
-- PR: #TBD
+- PR: #156
 
 ## Context
 "Export Selected Notes" in Tools > JNote (ADR 0016, PR #81) read the selection from the `SELECTED_NOTES` data key. `JNotePanel` provided that key as a `UiDataProvider`, so the key was in the data context only while focus was inside the tool window. A user who selected notes in the list and then clicked into the editor found the menu item disabled, although the list still showed the selection.
