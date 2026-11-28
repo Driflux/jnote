@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-29
 - Issue: #132, #143
-- PR: TBD
+- PR: #163
 
 ## Context
 ADR 0023 (Hover preview) binds the card actions to the database the cached notes came from, because note ids repeat across databases. The popup read that database in a separate call. `GutterPreviewController` asked `PreviewSource.notesAt` for the cards, and `NotePreviewPopup` then asked `PreviewSource.database()` for the actions. `GutterNoteService` answered both from `seenDatabase` in two separate `synchronized` blocks. A marker pass on a pooled thread replaces `seenDatabase` and clears the cache in `discardIfDatabaseChanged`. If that ran between the two calls, cards read from database A got actions bound to database B. The uid check in the actions does not catch this when B is a copy of A with the same ids and uids. ADR 0023 lists this as a known limit. Issues #132 and #143 report the same race from two review passes, so one change closes both.
@@ -47,7 +47,7 @@ The races were traced from the code. The second case is reproduced by a test (be
   - After a switch that the seen logic missed, the file shows no icons until the reload from the current database ends.
   - `syncIfCurrent` holds the service lock while `NotePositions.sync` runs, and `notesFor` holds it while `lookup` picks the entry and submits a load, so marker passes on other files and the preview wait for each other there. Inside the service lock the code takes the `NotePositions`, `FileNoteCache` and `DatabaseService` locks, each briefly. None of them calls back into the service while held, so the lock order is always the service first.
   - A sync that checked before a switch keeps the old database tracked until the next pass. A save in that window writes the old notes' anchors to the old database, where those notes live, or ends in `DatabaseClosedException` (ignored) when it is closed.
-  - After a switch to a database with no notes for an open file, the cache is cleared, the first empty load is not reported as a change, and the old range bars stay until some later pass. This was already so on main and is not changed here. It is tracked as a separate issue (see the PR).
-  - Selecting a note in the Tool Window goes through `PendingNoteSelection`, which keeps only the numeric id. Open in the preview checks that its database is current before it asks, but a request that waits for the Tool Window or its list can be consumed after a switch and select the note with the same id in the new list. Gutter icon clicks and the note chooser share this path. It is outside this change and is tracked as a separate issue (see the PR).
+  - After a switch to a database with no notes for an open file, the cache is cleared, the first empty load is not reported as a change, and the old range bars stay until some later pass. This was already so on main and is not changed here. It is tracked as #166.
+  - Selecting a note in the Tool Window goes through `PendingNoteSelection`, which keeps only the numeric id. Open in the preview checks that its database is current before it asks, but a request that waits for the Tool Window or its list can be consumed after a switch and select the note with the same id in the new list. Gutter icon clicks and the note chooser share this path. It is outside this change and is tracked as #167.
 - Follow-up work
   - None.
