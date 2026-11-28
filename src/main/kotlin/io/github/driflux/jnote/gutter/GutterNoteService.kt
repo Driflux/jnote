@@ -1,5 +1,6 @@
 package io.github.driflux.jnote.gutter
 
+import com.intellij.application.options.editor.EditorOptionsListener
 import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
@@ -9,6 +10,7 @@ import com.intellij.openapi.components.service
 import com.intellij.openapi.editor.Document
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.fileEditor.FileDocumentManagerListener
+import com.intellij.openapi.fileEditor.FileEditor
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.FileEditorManagerListener
 import com.intellij.openapi.project.Project
@@ -45,9 +47,21 @@ internal class GutterNoteService(private val project: Project) : Disposable, Pre
         val appBus = ApplicationManager.getApplication().messageBus.connect(this)
         appBus.subscribe(NotesChanged.TOPIC, NotesChangedListener { onNotesChanged() })
         appBus.subscribe(
+            EditorOptionsListener.GUTTER_ICONS_CONFIGURABLE_TOPIC,
+            EditorOptionsListener { bars.clearIfIconsOff() },
+        )
+        appBus.subscribe(
             FileDocumentManagerListener.TOPIC,
             object : FileDocumentManagerListener {
                 override fun beforeDocumentSaving(document: Document) = writeBack(document)
+            },
+        )
+        project.messageBus.connect(this).subscribe(
+            DaemonCodeAnalyzer.DAEMON_EVENT_TOPIC,
+            object : DaemonCodeAnalyzer.DaemonListener {
+                override fun daemonFinished(fileEditors: Collection<FileEditor>) {
+                    bars.clearIfIconsOff()
+                }
             },
         )
         project.messageBus.connect(this).subscribe(
