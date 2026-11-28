@@ -261,7 +261,7 @@ class JNotePanel internal constructor(
         ApplicationManager.getApplication().messageBus.connect(this)
             .subscribe(NotesChanged.TOPIC, NotesChangedListener { reload() })
         ApplicationManager.getApplication().messageBus.connect(this)
-            .subscribe(NoteSelectRequested.TOPIC, NoteSelectRequestedListener { requested, noteId -> onSelectRequested(requested, noteId) })
+            .subscribe(NoteSelectRequested.TOPIC, NoteSelectRequestedListener { requested, uid -> onSelectRequested(requested, uid) })
         reload()
     }
 
@@ -586,19 +586,19 @@ class JNotePanel internal constructor(
         showDetailOf(list.selectedValue?.summary)
     }
 
-    private fun onSelectRequested(requested: Project, noteId: Long) {
+    private fun onSelectRequested(requested: Project, uid: String) {
         if (requested !== project) return
         onEdt {
-            if (!disposed && state.notes != null) selectAndClear(noteId)
+            if (!disposed && state.notes != null) selectAndClear(uid)
         }
     }
 
-    private fun selectAndClear(noteId: Long) {
-        val index = model.items.indexOfFirst { it.summary.id == noteId }
+    private fun selectAndClear(uid: String) {
+        val index = model.items.indexOfFirst { it.summary.uid == uid }
         if (index < 0) return
         list.selectedIndex = index
         list.ensureIndexIsVisible(index)
-        project.service<PendingNoteSelection>().clear(noteId)
+        project.service<PendingNoteSelection>().clear(uid)
     }
 
     private fun showDetailOf(summary: NoteSummary?) {

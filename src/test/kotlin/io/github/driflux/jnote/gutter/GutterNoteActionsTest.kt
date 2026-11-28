@@ -225,7 +225,7 @@ class GutterNoteActionsTest : BasePlatformTestCase() {
 
         await(actions.open(note.id, note.uid))
 
-        assertEquals(note.id, project.service<PendingNoteSelection>().peek())
+        assertEquals(note.uid, project.service<PendingNoteSelection>().peek())
     }
 
     private fun staleCardAfterIdReuse(): Triple<Note, Note, GutterNoteActions> {

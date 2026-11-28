@@ -11,6 +11,7 @@ import io.github.driflux.jnote.db.DatabasePaths
 import io.github.driflux.jnote.db.DatabaseService
 import io.github.driflux.jnote.db.NoteRepository
 import io.github.driflux.jnote.model.NewNote
+import io.github.driflux.jnote.model.Note
 import io.github.driflux.jnote.project.ProjectKeyService
 import java.nio.file.Files
 import java.nio.file.Path
@@ -60,70 +61,70 @@ class NoteSelectionTest : BasePlatformTestCase() {
         Disposer.register(testRootDisposable, it)
     }
 
-    private fun createThree(): List<Long> {
+    private fun createThree(): List<Note> {
         val key = projectKey()
-        return (1..3).map { repo.create(NewNote.code(key, "src/A.kt", it, it, "n$it")).get().id }
+        return (1..3).map { repo.create(NewNote.code(key, "src/A.kt", it, it, "n$it")).get() }
     }
 
     fun testRequestSelectsTheNoteInAnOpenPanel() {
-        val ids = createThree()
+        val notes = createThree()
         val panel = newPanel()
         awaitUntil("list loaded") { panel.list.model.size == 3 }
 
-        NoteSelection.request(project, ids[0]) { }
+        NoteSelection.request(project, notes[0].uid) { }
 
-        awaitUntil("selected") { panel.list.selectedValue?.summary?.id == ids[0] }
+        awaitUntil("selected") { panel.list.selectedValue?.summary?.uid == notes[0].uid }
         assertNull(project.service<PendingNoteSelection>().peek())
     }
 
     fun testRequestMadeBeforeThePanelExistsIsAppliedAfterItsFirstLoad() {
-        val ids = createThree()
+        val notes = createThree()
         var opened = 0
-        NoteSelection.request(project, ids[1]) { opened++ }
+        NoteSelection.request(project, notes[1].uid) { opened++ }
         assertEquals(1, opened)
 
         val panel = newPanel()
 
-        awaitUntil("selected after first load") { panel.list.selectedValue?.summary?.id == ids[1] }
+        awaitUntil("selected after first load") { panel.list.selectedValue?.summary?.uid == notes[1].uid }
         assertNull(project.service<PendingNoteSelection>().peek())
     }
 
     fun testRequestForANoteNotInTheListKeepsTheSelection() {
-        val ids = createThree()
+        val notes = createThree()
         val panel = newPanel()
         awaitUntil("list loaded") { panel.list.model.size == 3 }
-        NoteSelection.request(project, ids[2]) { }
-        awaitUntil("selected") { panel.list.selectedValue?.summary?.id == ids[2] }
+        NoteSelection.request(project, notes[2].uid) { }
+        awaitUntil("selected") { panel.list.selectedValue?.summary?.uid == notes[2].uid }
 
-        NoteSelection.request(project, 9_999L) { }
+        NoteSelection.request(project, "missing") { }
         PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
 
-        assertEquals(ids[2], panel.list.selectedValue?.summary?.id)
+        assertEquals(notes[2].uid, panel.list.selectedValue?.summary?.uid)
     }
 
     fun testHandledRequestForAnIdOutsideTheLongCacheDoesNotComeBackOnReload() {
         val key = projectKey()
-        val ids = (1..130).map { repo.create(NewNote.code(key, "src/A.kt", 1, 1, "n$it")).get().id }
-        val target = ids.last()
+        val ids = (1..130).map { repo.create(NewNote.code(key, "src/A.kt", 1, 1, "n$it")).get() }.map { it.id to it.uid }
+        val (target, targetUid) = ids.last()
         assertTrue(target >= 128)
         val panel = newPanel()
         awaitUntil("list loaded") { panel.list.model.size == ids.size }
-        NoteSelection.request(project, target) { }
+        NoteSelection.request(project, targetUid) { }
         awaitUntil("selected") { panel.list.selectedValue?.summary?.id == target }
         assertNull(project.service<PendingNoteSelection>().peek())
 
-        panel.list.selectedIndex = (0 until panel.list.model.size).first { panel.list.model.getElementAt(it).summary.id == ids[0] }
+        panel.list.selectedIndex = (0 until panel.list.model.size).first { panel.list.model.getElementAt(it).summary.id == ids[0].first }
         repo.create(NewNote.code(key, "src/B.kt", 1, 1, "added")).get()
         panel.reload()
         awaitUntil("reloaded") { panel.list.model.size == ids.size + 1 }
 
-        assertEquals(ids[0], panel.list.selectedValue?.summary?.id)
+        assertEquals(ids[0].first, panel.list.selectedValue?.summary?.id)
     }
 
     fun testRequestWaitingAcrossADatabaseSwitchDoesNotSelectANoteWithTheSameId() {
         val key = projectKey()
         val requested = repo.create(NewNote.code(key, "src/A.kt", 1, 1, "old database")).get()
-        NoteSelection.request(project, requested.id) { }
+        NoteSelection.request(project, requested.uid) { }
         dbService.switchTo(dir.resolve("other.db"))
         val sameId = repo.create(NewNote.code(key, "src/A.kt", 1, 1, "new database")).get()
         assertEquals(requested.id, sameId.id)
@@ -134,14 +135,14 @@ class NoteSelectionTest : BasePlatformTestCase() {
         assertNull(panel.list.selectedValue)
     }
 
-    fun testRequestPublishesTheTopicWithProjectAndId() {
-        val received = mutableListOf<Long>()
+    fun testRequestPublishesTheTopicWithProjectAndUid() {
+        val received = mutableListOf<String>()
         ApplicationManager.getApplication().messageBus.connect(testRootDisposable)
-            .subscribe(NoteSelectRequested.TOPIC, NoteSelectRequestedListener { p, id -> if (p === project) received += id })
+            .subscribe(NoteSelectRequested.TOPIC, NoteSelectRequestedListener { p, uid -> if (p === project) received += uid })
 
-        NoteSelection.request(project, 42L) { }
+        NoteSelection.request(project, "u-42") { }
 
-        assertEquals(listOf(42L), received)
+        assertEquals(listOf("u-42"), received)
         project.service<PendingNoteSelection>().take()
     }
 }

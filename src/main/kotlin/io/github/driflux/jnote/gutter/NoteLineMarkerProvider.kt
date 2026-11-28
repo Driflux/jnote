@@ -100,7 +100,7 @@ class NoteLineMarkerProvider : LineMarkerProviderDescriptor(), DumbAware {
             { tooltip },
             GutterIconNavigationHandler { event, _ ->
                 val single = group.notes.singleOrNull()
-                if (single != null) NoteSelection.request(project, single.id) else NoteChooser.show(event, project, group.notes)
+                if (single != null) NoteSelection.request(project, single.uid) else NoteChooser.show(event, project, group.notes)
             },
             GutterIconRenderer.Alignment.RIGHT,
             { accessibleName },
