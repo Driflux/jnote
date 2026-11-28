@@ -239,6 +239,29 @@ class DbPathChangeTest {
     }
 
     @Test
+    fun importBackupNamesAreReservedWhetherOrNotTheFileExists() {
+        assertEquals(Plan.Invalid(Reason.RESERVED_NAME), DbPathChange.plan(path("cur.db"), path("jnote.pre-import.bak")))
+        assertEquals(Plan.Invalid(Reason.RESERVED_NAME), DbPathChange.plan(path("cur.db"), path("Work.PRE-IMPORT.BAK")))
+        assertEquals(Plan.Invalid(Reason.RESERVED_NAME), DbPathChange.plan(path("cur.db"), jnoteDatabase("work.nodb.pre-import.bak")))
+        assertEquals(Plan.CopyThenSwitch(path("pre-import.bak.db")), DbPathChange.plan(path("cur.db"), path("pre-import.bak.db")))
+    }
+
+    @Test
+    fun aLinkToAFileWithAReservedNameIsReserved() {
+        val reserved = jnoteDatabase("jnote.pre-import.bak")
+        val alias = try {
+            Files.createSymbolicLink(path("alias.db"), reserved)
+        } catch (e: UnsupportedOperationException) {
+            org.junit.Assume.assumeNoException(e)
+            return
+        } catch (e: java.io.IOException) {
+            org.junit.Assume.assumeNoException(e)
+            return
+        }
+        assertEquals(Plan.Invalid(Reason.RESERVED_NAME), DbPathChange.plan(path("cur.db"), alias))
+    }
+
+    @Test
     fun relativePathIsInvalid() {
         val relative = java.nio.file.Paths.get("rel/new.db")
         assertEquals(Plan.Invalid(Reason.NOT_ABSOLUTE), DbPathChange.plan(path("cur.db"), relative))

@@ -244,6 +244,32 @@ class ImportFlowTest : BasePlatformTestCase() {
         assertEquals(listOf(ImportOutcome.Finished(ImportResult(0, 1, 0), setOf(0, 1))), outcomes)
     }
 
+    fun testAFileInTheWayOfTheBackupIsExplainedAndKept() {
+        val inTheWay = dir.resolve("jnote.pre-import.bak").also { Files.writeString(it, "mine") }
+
+        run(flow { true }, doc("""{"kind":"FREE","title":"a"}"""))
+
+        assertEquals(emptyList<String>(), titles())
+        assertEquals("mine", Files.readString(inTheWay))
+        assertEquals(listOf(ImportOutcome.NotApplied), outcomes)
+        val shown = notifications.single()
+        assertEquals(NotificationType.ERROR, shown.type)
+        assertEquals(JNoteBundle.message("notification.import.backupInTheWay.content", inTheWay.toRealPath().toString()), shown.content)
+    }
+
+    fun testAJournalBesideTheBackupIsExplainedAndKept() {
+        val journal = dir.resolve("jnote.pre-import.bak-journal").also { Files.writeString(it, "unfinished") }
+
+        run(flow { true }, doc("""{"kind":"FREE","title":"a"}"""))
+
+        assertEquals(emptyList<String>(), titles())
+        assertEquals("unfinished", Files.readString(journal))
+        assertEquals(listOf(ImportOutcome.NotApplied), outcomes)
+        val shown = notifications.single()
+        assertEquals(NotificationType.ERROR, shown.type)
+        assertEquals(JNoteBundle.message("notification.import.backupJournal.content", journal.toRealPath().toString()), shown.content)
+    }
+
     fun testFileActionIsRegisteredAndPassesTheChosenFile() {
         assertTrue(ActionManager.getInstance().getAction("JNote.ImportFromFile") is ImportFromFileAction)
         val file = dir.resolve("in.json").also { Files.writeString(it, "text") }

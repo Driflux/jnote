@@ -437,12 +437,125 @@ class NoteImporterTest {
         assertEquals(emptyList<Note>(), all())
     }
 
-    private fun backupUids(backup: Path): List<String> {
-        val copy = Database(backup)
-        try {
-            return NoteRepository(copy).list(null, allProjects = true).get().map { it.uid }
+    @Test fun aJNoteDatabaseUsingTheBackupNameIsNotReplacedWhileOpenOrClosed() {
+        val path = dir.resolve("jnote.pre-import.bak")
+        val live = Database(path)
+        val theirs = try {
+            NoteRepository(live).create(NewNote.free("theirs")).get().also { assertBackupRefused(path) }
         } finally {
-            copy.close()
+            live.close()
+        }
+
+        assertBackupRefused(path)
+        assertEquals(emptyList<Note>(), all())
+        val reopened = Database(path)
+        try {
+            assertEquals(listOf(theirs.uid), NoteRepository(reopened).list(null, allProjects = true).get().map { it.uid })
+        } finally {
+            reopened.close()
+        }
+    }
+
+    @Test fun aFileThatIsNotABackupIsNotReplaced() {
+        val path = dir.resolve("jnote.pre-import.bak")
+        Files.writeString(path, "my own notes")
+
+        assertBackupRefused(path)
+        assertEquals("my own notes", Files.readString(path))
+        assertEquals(emptyList<Note>(), all())
+    }
+
+    @Test fun aRollbackJournalSqliteDatabaseAtTheBackupNameIsNotReplaced() {
+        val path = dir.resolve("jnote.pre-import.bak")
+        org.sqlite.JDBC().connect("jdbc:sqlite:$path", java.util.Properties())!!.use { c ->
+            c.createStatement().use { s ->
+                s.execute("CREATE TABLE theirs (x TEXT)")
+                s.execute("INSERT INTO theirs VALUES ('kept')")
+            }
+        }
+
+        assertBackupRefused(path)
+        assertEquals(emptyList<Note>(), all())
+        org.sqlite.JDBC().connect("jdbc:sqlite:$path", java.util.Properties())!!.use { c ->
+            c.createStatement().use { s -> s.executeQuery("SELECT x FROM theirs").use { assertTrue(it.next()); assertEquals("kept", it.getString(1)) } }
+        }
+    }
+
+    @Test fun aFileCreatedAtTheBackupNameWhileTheBackupIsWrittenIsNotReplaced() {
+        val path = dir.resolve("jnote.pre-import.bak")
+        val plantOnceTheTempFileIsWritten = {
+            val written = Files.list(dir).use { s -> s.anyMatch { it.fileName.toString().startsWith("jnote-pre-import-") && Files.size(it) > 0 } }
+            if (written && !Files.exists(path)) Files.writeString(path, "planted")
+        }
+
+        assertBackupRefused(path, plantOnceTheTempFileIsWritten)
+        assertEquals("planted", Files.readString(path))
+        assertEquals(emptyList<Note>(), all())
+        assertEquals(
+            "no temp file is left",
+            listOf("jnote.db", "jnote.db-shm", "jnote.db-wal", "jnote.pre-import.bak"),
+            Files.list(dir).use { s -> s.map { it.fileName.toString() }.sorted().toList() },
+        )
+    }
+
+    @Test fun aBackupWrittenToAfterTheImportIsNotReplaced() {
+        importer.importNow(listOf(FormatNote(uid = null, title = "first import"))).get()
+        val path = dir.resolve("jnote.pre-import.bak")
+        org.sqlite.JDBC().connect("jdbc:sqlite:$path", java.util.Properties())!!.use { c ->
+            c.createStatement().use { it.execute("CREATE TABLE mine (x TEXT)") }
+        }
+
+        assertBackupRefused(path)
+        assertEquals(listOf("first import"), all().map { it.title })
+        org.sqlite.JDBC().connect("jdbc:sqlite:$path", java.util.Properties())!!.use { c ->
+            c.createStatement().use { s -> s.executeQuery("SELECT count(*) FROM mine").use { assertTrue(it.next()) } }
+        }
+    }
+
+    @Test fun aBackupWithAJournalBesideItIsNotReplaced() {
+        importer.importNow(listOf(FormatNote(uid = null, title = "first import"))).get()
+        val journal = dir.resolve("jnote.pre-import.bak-journal")
+        Files.writeString(journal, "an unfinished change")
+
+        assertJournalRefused(journal)
+        assertEquals(listOf("first import"), all().map { it.title })
+        assertTrue(Files.exists(dir.resolve("jnote.pre-import.bak")))
+    }
+
+    @Test fun aJournalLeftWithoutItsBackupStopsTheImport() {
+        val journal = dir.resolve("jnote.pre-import.bak-journal")
+        Files.writeString(journal, "left behind")
+
+        assertJournalRefused(journal)
+        assertEquals(emptyList<Note>(), all())
+        assertFalse(Files.exists(dir.resolve("jnote.pre-import.bak")))
+        assertEquals("left behind", Files.readString(journal))
+    }
+
+    private fun assertBackupRefused(path: Path, checkCanceled: () -> Unit = {}) {
+        try {
+            importer.importNow(listOf(FormatNote(uid = null, title = "never")), checkCanceled).get()
+            fail("expected BackupInTheWayException")
+        } catch (e: ExecutionException) {
+            assertEquals(path.toRealPath(), (e.cause as BackupInTheWayException).path.toRealPath())
+        }
+    }
+
+    private fun assertJournalRefused(journal: Path) {
+        try {
+            importer.importNow(listOf(FormatNote(uid = null, title = "never"))).get()
+            fail("expected BackupJournalInTheWayException")
+        } catch (e: ExecutionException) {
+            assertEquals(journal.toRealPath(), (e.cause as BackupJournalInTheWayException).path.toRealPath())
+        }
+    }
+
+    private fun backupUids(backup: Path): List<String> {
+        val config = org.sqlite.SQLiteConfig().apply { setReadOnly(true) }
+        return org.sqlite.JDBC().connect("jdbc:sqlite:$backup", config.toProperties())!!.use { c ->
+            c.createStatement().use { s ->
+                s.executeQuery("SELECT uid FROM note ORDER BY id").use { rs -> generateSequence { if (rs.next()) rs.getString(1) else null }.toList() }
+            }
         }
     }
 

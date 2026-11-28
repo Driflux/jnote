@@ -8,10 +8,15 @@ import io.github.driflux.jnote.model.NoteKind
 import io.github.driflux.jnote.model.NoteStatus
 import org.sqlite.JDBC
 import org.sqlite.SQLiteConfig
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.Path
 import java.nio.file.Paths
-import java.nio.file.StandardCopyOption
 import java.sql.Connection
+import java.util.Properties
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 
@@ -33,8 +38,37 @@ data class ImportPlan(val items: List<PlannedItem>, val skippedDuplicates: List<
 
 data class ImportResult(val created: Int, val updated: Int, val unchanged: Int)
 
+internal const val BACKUP_SUFFIX = ".pre-import.bak"
+
 internal fun backupName(dbFileName: String): String =
-    if (dbFileName.endsWith(".db")) dbFileName.removeSuffix(".db") + ".pre-import.bak" else "$dbFileName.nodb.pre-import.bak"
+    if (dbFileName.endsWith(".db")) dbFileName.removeSuffix(".db") + BACKUP_SUFFIX else "$dbFileName.nodb$BACKUP_SUFFIX"
+
+internal fun isReplaceableBackup(file: Path): Boolean {
+    if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) return false
+    val header = sqliteHeader(file) ?: return false
+    return header.get(18) == ROLLBACK_JOURNAL && header.get(19) == ROLLBACK_JOURNAL &&
+        header.getInt(APPLICATION_ID_OFFSET) == backupMarker(header.getInt(CHANGE_COUNTER_OFFSET))
+}
+
+internal fun backupMarker(changeCounter: Int): Int = (BACKUP_MARKER shl 16) or (changeCounter and 0xFFFF)
+
+private fun sqliteHeader(file: Path): ByteBuffer? {
+    val header = ByteArray(APPLICATION_ID_OFFSET + 4)
+    val read = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS).use { it.readNBytes(header, 0, header.size) }
+    if (read < header.size || !header.copyOf(SQLITE_MAGIC.size).contentEquals(SQLITE_MAGIC)) return null
+    return ByteBuffer.wrap(header)
+}
+
+private val SQLITE_MAGIC = "SQLite format 3".toByteArray(Charsets.US_ASCII) + 0.toByte()
+private const val ROLLBACK_JOURNAL: Byte = 1
+private const val CHANGE_COUNTER_OFFSET = 24
+private const val APPLICATION_ID_OFFSET = 68
+
+private const val BACKUP_MARKER = 0x4A4E
+
+class BackupInTheWayException(val path: Path) : IOException("$path is not a JNote import backup")
+
+class BackupJournalInTheWayException(val path: Path) : IOException("$path holds an unfinished SQLite change")
 
 class PlanOutdatedException : IllegalStateException("notes changed since the preview; review the import again")
 
@@ -118,10 +152,29 @@ class NoteImporter(
                     s.execute()
                 }
             }
+            val marker = backupMarker(sqliteHeader(partial)!!.getInt(CHANGE_COUNTER_OFFSET) + 1)
+            JDBC().connect("jdbc:sqlite:$partial", Properties())!!.use { w ->
+                w.createStatement().use { it.execute("PRAGMA application_id = $marker") }
+            }
+            check(isReplaceableBackup(partial)) { "the backup marker does not match the file it was written to" }
             checkCanceled()
-            Files.move(partial, backup, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            publish(partial, backup)
         } finally {
             Files.deleteIfExists(partial)
+        }
+    }
+
+    private fun publish(partial: Path, backup: Path) {
+        val journal = backup.resolveSibling(backup.fileName.toString() + "-journal")
+        if (Files.exists(journal, LinkOption.NOFOLLOW_LINKS)) throw BackupJournalInTheWayException(journal)
+        if (Files.exists(backup, LinkOption.NOFOLLOW_LINKS)) {
+            if (!isReplaceableBackup(backup)) throw BackupInTheWayException(backup)
+            Files.deleteIfExists(backup)
+        }
+        try {
+            Files.move(partial, backup)
+        } catch (_: FileAlreadyExistsException) {
+            throw BackupInTheWayException(backup)
         }
     }
 
