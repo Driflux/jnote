@@ -9,7 +9,7 @@
 The note list allows multiple selection since #19 (copy as Markdown/JSON). The Delete key clicked the detail panel's delete button, which acts on the note the detail shows, the first selected one. The user saw several rows selected and only one disappeared. The issue left the behavior as a product decision: delete the whole selection with one undo notification, or ignore Delete when more than one row is selected.
 
 ## Decision
-- With two or more rows selected, Delete deletes all of them in one transaction and shows one notification, "{0} notes deleted" (new bundle key `toolWindow.notification.deletedMany`, English and Korean), whose Undo restores all of them in one transaction. While the selection is still being dragged (`valueIsAdjusting`), Delete does nothing, with one or several rows selected.
+- With two or more rows selected, Delete deletes all of them in one transaction and shows one notification for the notes it actually deleted, "{0} notes deleted" (new bundle key `toolWindow.notification.deletedMany`, English and Korean), or the single-note text when only one was deleted, whose Undo restores all of them in one transaction. When none was deleted, the list only refreshes. While the selection is still being dragged (`valueIsAdjusting`), Delete does nothing, with one or several rows selected.
 - With one row selected, Delete keeps its old path: it clicks the detail's delete button only when the detail shows the selected note.
 - The detail's delete button still deletes the one note it shows.
 - The gutter preview's Delete (`GutterNoteActions`, ADR 0023) calls the same list API with its one note and keeps its behavior.
