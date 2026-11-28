@@ -16,13 +16,14 @@ import java.util.concurrent.ExecutionException
 class ImportFlow(
     private val project: Project,
     private val importer: () -> NoteImporter = { NoteImporter(DatabaseService.getInstance().database) },
+    private val prepare: (List<ImportSource>, checkCanceled: () -> Unit) -> PreparedImport = ImportPreparation::prepare,
     private val askApproval: (Project, ImportPlan, List<ImportProblem>) -> Boolean = ImportPreviewDialog::ask,
     private val publish: () -> Unit = {
         ApplicationManager.getApplication().messageBus.syncPublisher(NotesChanged.TOPIC).notesChanged()
     },
 ) {
     fun start(sources: List<ImportSource>, onFinished: (ImportOutcome) -> Unit = {}) {
-        PlanTask(Finish(onFinished), null) { checkCanceled -> ImportPreparation.prepare(sources, checkCanceled) }.queue()
+        PlanTask(Finish(onFinished), null) { checkCanceled -> prepare(sources, checkCanceled) }.queue()
     }
 
     private class Finish(private val callback: (ImportOutcome) -> Unit) {
@@ -72,9 +73,10 @@ class ImportFlow(
         }
 
         private fun decide(ready: PreparedImport, planned: ImportPlan, chosen: NoteImporter) {
+            val problems = problems(ready, planned)
             when {
-                planned.creates.isEmpty() && planned.updates.isEmpty() && ready.notes.isEmpty() && ready.problems.isNotEmpty() -> {
-                    notify("notification.import.failed.title", ImportMessages.problemList(ready.problems), NotificationType.ERROR)
+                planned.creates.isEmpty() && planned.updates.isEmpty() && ready.notes.isEmpty() && problems.isNotEmpty() -> {
+                    notify("notification.import.failed.title", ImportMessages.problemList(problems), NotificationType.ERROR)
                     finish(
                         if (ready.decodedSources.isEmpty()) ImportOutcome.NotApplied
                         else ImportOutcome.Finished(ImportResult(0, 0, 0), ready.decodedSources),
@@ -83,12 +85,12 @@ class ImportFlow(
                 planned.creates.isEmpty() && planned.updates.isEmpty() -> {
                     notify(
                         "notification.import.nothing.title",
-                        join(JNoteBundle.message("notification.import.nothing.content"), ImportMessages.problemList(ready.problems)),
-                        if (ready.problems.isEmpty()) NotificationType.INFORMATION else NotificationType.WARNING,
+                        join(JNoteBundle.message("notification.import.nothing.content"), ImportMessages.problemList(problems)),
+                        if (problems.isEmpty()) NotificationType.INFORMATION else NotificationType.WARNING,
                     )
                     finish(ImportOutcome.Finished(ImportResult(0, 0, planned.unchanged.size), ready.decodedSources))
                 }
-                askApproval(project, planned, ready.problems) && !project.isDisposed -> ApplyTask(chosen, planned, ready, finish).queue()
+                askApproval(project, planned, problems) && !project.isDisposed -> ApplyTask(chosen, planned, ready, finish).queue()
                 else -> finish(ImportOutcome.NotApplied)
             }
         }
@@ -138,14 +140,15 @@ class ImportFlow(
             try {
                 publish()
                 if (!project.isDisposed) {
+                    val problems = problems(prepared, plan)
                     val content = join(
                         JNoteBundle.message("notification.import.done.content", done.created, done.updated, done.unchanged),
-                        ImportMessages.problemList(prepared.problems),
+                        ImportMessages.problemList(problems),
                     )
                     notify(
                         "notification.import.done.title",
                         content,
-                        if (prepared.problems.isEmpty()) NotificationType.INFORMATION else NotificationType.WARNING,
+                        if (problems.isEmpty()) NotificationType.INFORMATION else NotificationType.WARNING,
                     )
                 }
             } finally {
@@ -158,6 +161,9 @@ class ImportFlow(
             finish(ImportOutcome.NotApplied)
         }
     }
+
+    private fun problems(prepared: PreparedImport, plan: ImportPlan): List<ImportProblem> =
+        prepared.problems + plan.skippedDuplicates.mapNotNull { it.uid }.distinct().map { ImportProblem.RepeatedUid(it) }
 
     private fun <T> unwrap(block: () -> T): T = try {
         block()

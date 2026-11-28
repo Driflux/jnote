@@ -28,6 +28,7 @@ class ImportFlowTest : BasePlatformTestCase() {
     private val notifications = CopyOnWriteArrayList<Notification>()
     private val published = AtomicInteger()
     private val asked = CopyOnWriteArrayList<ImportPlan>()
+    private val askedProblems = CopyOnWriteArrayList<List<ImportProblem>>()
     private val applied = CopyOnWriteArrayList<ImportResult>()
     private val outcomes = CopyOnWriteArrayList<ImportOutcome>()
 
@@ -55,16 +56,24 @@ class ImportFlowTest : BasePlatformTestCase() {
 
     private fun doc(vararg notes: String) = """{"format_version":1,"notes":[${notes.joinToString(",")}]}"""
 
-    private fun flow(answer: (ImportPlan) -> Boolean) = ImportFlow(
+    private fun flow(
+        prepare: (List<ImportSource>, () -> Unit) -> PreparedImport = ImportPreparation::prepare,
+        answer: (ImportPlan) -> Boolean,
+    ) = ImportFlow(
         project,
         importer = { NoteImporter(db) },
-        askApproval = { _, plan, _ -> asked += plan; answer(plan) },
+        prepare = prepare,
+        askApproval = { _, plan, problems -> asked += plan; askedProblems += problems; answer(plan) },
         publish = { published.incrementAndGet() },
     )
 
     private fun run(flow: ImportFlow, vararg texts: String) {
         flow.start(texts.mapIndexed { i, text -> ImportSource("doc$i.json") { text } }) { outcomes += it; (it as? ImportOutcome.Finished)?.let { f -> applied += f.result } }
         PlatformTestUtil.waitWithEventsDispatching("no notification", { notifications.isNotEmpty() }, 20)
+    }
+
+    private val passThrough = { sources: List<ImportSource>, _: () -> Unit ->
+        PreparedImport(sources.flatMap { (NoteFormatCodec.decode(it.read()) as DecodeResult.Decoded).notes }, emptyList(), sources.indices.toSet())
     }
 
     private fun titles() = repo.list(null, allProjects = true).get().map { it.title }.sorted()
@@ -185,6 +194,54 @@ class ImportFlowTest : BasePlatformTestCase() {
 
         assertEquals(listOf("a"), titles())
         assertTrue(outcomes.single() is ImportOutcome.Finished)
+    }
+
+    fun testUidsTheEngineSkippedAreShownInThePreviewAndReported() {
+        val twin = """{"uid":"twin","kind":"FREE","title":"twin"}"""
+
+        run(flow(passThrough) { true }, doc(twin, """{"kind":"FREE","title":"kept"}"""), doc(twin))
+
+        assertEquals(listOf("kept"), titles())
+        assertEquals(listOf(listOf(ImportProblem.RepeatedUid("twin"))), askedProblems)
+        assertEquals(listOf(ImportOutcome.Finished(ImportResult(1, 0, 0), setOf(0, 1))), outcomes)
+        val shown = notifications.single()
+        assertEquals(NotificationType.WARNING, shown.type)
+        assertTrue(shown.content, shown.content.contains(JNoteBundle.message("import.problem.repeatedUid", "twin")))
+    }
+
+    fun testEveryNoteSkippedByTheEngineIsReportedWithoutAPreview() {
+        val twin = """{"uid":"twin","kind":"FREE","title":"twin"}"""
+
+        run(flow(passThrough) { true }, doc(twin), doc(twin))
+
+        assertTrue(asked.isEmpty())
+        assertEquals(emptyList<String>(), titles())
+        assertEquals(listOf(ImportOutcome.Finished(ImportResult(0, 0, 0), setOf(0, 1))), outcomes)
+        val shown = notifications.single()
+        assertEquals(NotificationType.WARNING, shown.type)
+        assertEquals(JNoteBundle.message("notification.import.nothing.title"), shown.title)
+        assertTrue(shown.content, shown.content.contains(JNoteBundle.message("import.problem.repeatedUid", "twin")))
+    }
+
+    fun testANewPreviewAfterAChangeReportsEachSkippedUidOnce() {
+        val note = repo.create(NewNote.free("plain")).get()
+        val twin = """{"uid":"twin","kind":"FREE","title":"twin"}"""
+        val answers = AtomicInteger()
+
+        run(
+            flow(passThrough) {
+                if (answers.incrementAndGet() == 1) repo.update(note.copy(body = "meanwhile")).get()
+                true
+            },
+            doc(twin, """{"uid":"${note.uid}","kind":"FREE","title":"retitled"}"""),
+            doc(twin),
+        )
+
+        assertEquals(listOf(listOf(ImportProblem.RepeatedUid("twin")), listOf(ImportProblem.RepeatedUid("twin"))), askedProblems)
+        val reason = JNoteBundle.message("import.problem.repeatedUid", "twin")
+        val content = notifications.single().content
+        assertEquals(content, 1, content.split(reason).size - 1)
+        assertEquals(listOf(ImportOutcome.Finished(ImportResult(0, 1, 0), setOf(0, 1))), outcomes)
     }
 
     fun testFileActionIsRegisteredAndPassesTheChosenFile() {
