@@ -51,3 +51,15 @@ The races were traced from the code. The second case is reproduced by a test (be
   - Selecting a note in the Tool Window goes through `PendingNoteSelection`, which keeps only the numeric id. Open in the preview checks that its database is current before it asks, but a request that waits for the Tool Window or its list can be consumed after a switch and select the note with the same id in the new list. Gutter icon clicks and the note chooser share this path. It is outside this change and is tracked as #167.
 - Follow-up work
   - None.
+
+## Notes kept from removed code comments
+The code carries no comments. Reasons that used to sit beside the code are recorded here.
+- `FileNoteCache` marks a replacing entry so that its first result is reported as a change even when it is empty. Without it the next pass would not remove the icons and bars of the old database.
+- A lookup for another database replaces the entry, and a load still running for the old entry is dropped, as after `clear`.
+- `GutterNoteService.notesFor` observes the database and picks the cache entry under one service lock, so a late pass cannot rebase a newer entry on an older database. `lookup` only submits a load, so no I/O waits inside the lock.
+- `discardIfDatabaseChanged` reads `DatabaseService.current()` inside the lock. Read outside it, a late pass could record the old database again and clear the new tracking.
+- `syncIfCurrent` checks the current database under the same lock that records a switch. A switch after the check is cleaned up by the next pass, which waits for the lock.
+- `load` uses `thenComposeAsync` because `thenCompose` runs on the attaching thread when the key lookup has already finished. That thread can hold the service lock or be the EDT.
+- `PreviewNotes` carries the notes with their database so the popup actions cannot bind to another database.
+- Test notes. `NotePositionsTest` finishes late reads before teardown so a late read cannot open the default database in the home directory. Its lambdas are built in helper functions because the JUnit3 runner takes a lambda inside a method named `test*` for a test. `blockDatabase` has a time limit so a failing test cannot block the single database thread forever. `directPass` calls the provider without the daemon because the daemon moves existing markers with edits. Test file names carry a `Track` prefix so they do not share cache entries with other tests.
+
