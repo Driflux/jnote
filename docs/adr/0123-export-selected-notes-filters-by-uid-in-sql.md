@@ -20,6 +20,7 @@ The full export (no selection) runs the same queries as before. Its total time i
 ## Decision
 - `readSnapshot` takes the selection. With a selection, both queries in the same read transaction gain a filter: `note` by `uid IN (SELECT value FROM json_each(?))`, and `note_tag` by `note_id IN (SELECT id FROM note WHERE uid IN (SELECT value FROM json_each(?)))`. The selection is bound as one JSON array string (Gson, already used by the codec).
 - One bound parameter means no chunking and no SQLite variable limit (`SQLITE_MAX_VARIABLE_NUMBER`), and `ORDER BY updated_at DESC, id DESC` stays in SQL for the whole result. JSON functions are built into the bundled SQLite (sqlite-jdbc 3.54).
+- The selection is bound once as a JSON array string, so it never hits the SQLite variable limit and is never split across statements.
 - Without a selection the queries are unchanged.
 - The in-memory filter is removed. Filtering by `uid` keeps the behavior that a deleted note whose numeric id was reused is not exported.
 
