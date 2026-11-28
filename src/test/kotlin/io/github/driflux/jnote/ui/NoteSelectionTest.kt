@@ -128,6 +128,7 @@ class NoteSelectionTest : BasePlatformTestCase() {
         dbService.switchTo(dir.resolve("other.db"))
         val sameId = repo.create(NewNote.code(key, "src/A.kt", 1, 1, "new database")).get()
         assertEquals(requested.id, sameId.id)
+        assertFalse(requested.uid == sameId.uid)
 
         val panel = newPanel()
         awaitUntil("list loaded") { panel.list.model.size == 1 }

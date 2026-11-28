@@ -14,7 +14,8 @@ The request held only the numeric note id. Note ids are reused across databases 
 - A selection request names the note by its `uid` instead of its id. `NoteSelection.request(project, uid)`, `PendingNoteSelection` and the `NoteSelectRequested` topic carry the uid, and `JNotePanel` selects the row whose `summary.uid` matches.
 - The three callers already hold the uid (`CachedNote.uid`, and the uid that `GutterNoteActions.open` checks).
 - `PendingNoteSelection.clear` keeps the value compare from ADR 0154. `AtomicReference.compareAndSet` compares references for `String` as well.
-- A request whose uid is not in the new list waits, as a request for a note outside the list already did, until a newer request replaces it.
+- A request whose uid is not in the new list waits, as a request for a note outside the list already did. A later render whose list holds that uid selects the note and clears the request, and a newer request replaces it.
+- The uid is trusted as the note identity across database files. That is the premise of JSON format v1, whose import upserts by uid (intent.md section 10).
 
 ## Alternatives considered
 - **Carry the id and the uid and match both.** It selects nothing more than the uid alone. A uid is a random UUID and identifies one note, and the id adds nothing once the uid matches. With both, a note whose id changed but whose uid stayed, as after an import into another database, would not be selected. Rejected.
@@ -26,5 +27,6 @@ The request held only the numeric note id. Note ids are reused across databases 
   - Selection follows the note identity used elsewhere since #109.
 - Cons and what we accept
   - After a switch to a database that holds a note with the same uid, such as a copy of the old one, the waiting request selects that note. It is the same note.
+  - A JSON file edited by hand can give an unrelated note a uid that exists in another database, because the import keeps any non-empty uid. A request waiting across a switch to that database selects the imported note. The import treats that note as the same one by uid, and the selection follows the same rule.
 - Follow-up work
   - None.
