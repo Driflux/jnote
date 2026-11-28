@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-27
 - Issue: #116
-- PR: linked from issue #116
+- PR: #137
 
 ## Context
 The Tool Window rereads the notes when the IDE is activated and focus is inside JNote (ADR 0020), so notes written by another IDE process show up. `applicationActivated` can arrive before AWT restores the focus owner. Then `KeyboardFocusManager.focusOwner` is null, the panel decides focus is not inside it, and nothing reloads. The list stays stale until focus leaves and re-enters the panel.
@@ -25,6 +25,7 @@ AWT (`DefaultKeyboardFocusManager`) sets the focused window first and then asks 
   - When focus returns to the window's last focused component, the refresh no longer depends on whether the activation callback runs before or after AWT restores it.
 - Cons and what we accept
   - If the restored component differs from `mostRecentFocusOwner` (for example a focus request queued during activation), the decision follows `mostRecentFocusOwner`. The next focus entry into the panel reloads anyway.
+  - If the activation reload runs and the focus listener then also sees the panel entered (a permanent focus loss that cleared the owner), one extra read can run. The `rerunAfterLoad` flag keeps it to one extra read at most (ADR 0020). A temporary loss from switching applications leaves the permanent owner unchanged, so the focus listener does not fire and the read happens once. Not checked in a running IDE (traced from `FocusEntry.entered` and the permanent owner listener).
   - With two project frames, if the user last focused frame B and then activates frame A in the gap described above, step 3 names a component of frame B and frame A's JNote does not reload. The next focus entry into the panel reloads.
   - The window lookup (root pane to window to `mostRecentFocusOwner`) is not covered by tests, because the tests run headless and cannot create an AWT window. Not checked in a running IDE by switching applications.
 - Tests
