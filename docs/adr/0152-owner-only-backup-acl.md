@@ -16,6 +16,7 @@ The pre-import backup (ADR 0017, intent.md section 10.3) is a full copy of the n
 - Cleanup, on success and on failure, deletes only what the backup created: the temp file, its `-journal`, and the then empty work folder. It never walks the folder, so an entry someone else put there (for example a link planted before the folder's ACL was narrowed) is not followed. A folder that cannot be removed is left in place and logged as a warning.
 - When the file system has no ACL view (macOS and Linux default file systems), `restrictToOwner` does nothing. `createTempDirectory` (`rwx------`) and `createTempFile` (`rw-------`) already restrict the folder and the file.
 - The principal is the owner SID of the new folder and file, the account that created them, rather than a lookup of `user.name`, which can fail for domain accounts.
+- On Windows the test that plants a symlink in the work folder skips itself when the account may not create links.
 - If setting an ACL fails, the backup fails and the import stops with nothing written. A backup that might be readable by others is not an acceptable fallback.
 
 ## Alternatives considered
@@ -32,5 +33,7 @@ The pre-import backup (ADR 0017, intent.md section 10.3) is a full copy of the n
   - If Windows makes a group (for example Administrators) the owner of new objects, every account with that group's SID gets the access instead of the user alone.
   - Administrators can still take ownership. Encrypting the backup is out of scope.
   - The work folder adds a create and a delete per import, in the database folder. A work folder left behind by a crash or a foreign entry stays until the user deletes it.
+  - Codex review found two Windows-only gaps that were not fixed here because they need a design choice and cannot be tested on macOS. First, a user who may change child ACLs through an inheritable grant on the database folder could open a handle on the work folder before `restrictToOwner` runs and keep the right to change its ACL. Creating the folder with an owner-only ACL from the start (an `acl:acl` attribute) needs the owner principal before the object exists and may still inherit the folder's entries. Second, a folder that grants file creation but not subdirectory creation makes `createTempDirectory` fail, so every import stops. A fix has to choose between a staging location outside the database folder (not on the same volume, so no atomic rename) and a creation-time ACL.
 - Follow-up work
+  - Decide on the two gaps above.
   - Run `NoteImporterTest` on Windows once, for example in CI.
