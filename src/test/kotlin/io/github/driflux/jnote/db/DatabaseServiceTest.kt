@@ -234,8 +234,6 @@ class DatabaseServiceTest : BasePlatformTestCase() {
         service.switchTo(dir.resolve("busy.db"))
         val database = service.database
         val gate = CountDownLatch(1)
-        database.submit { gate.await() }
-        PlatformTestUtil.waitWithEventsDispatching("database did not open", { database.isOpen }, 10)
         val warnings = CopyOnWriteArrayList<Throwable?>()
         val collect = object : LoggedErrorProcessor() {
             override fun processWarn(category: String, message: String, t: Throwable?): Boolean {
@@ -245,12 +243,15 @@ class DatabaseServiceTest : BasePlatformTestCase() {
             }
         }
         try {
+            database.submit { gate.await() }
+            PlatformTestUtil.waitWithEventsDispatching("database did not open", { database.isOpen }, 10)
             LoggedErrorProcessor.executeWith<RuntimeException>(collect) {
                 service.dispose()
                 PlatformTestUtil.waitWithEventsDispatching("close failure was not logged", { warnings.isNotEmpty() }, 10)
             }
         } finally {
             gate.countDown()
+            service.dispose()
         }
         assertTrue(warnings.toString(), warnings.single() is java.util.concurrent.TimeoutException)
     }
