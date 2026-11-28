@@ -125,7 +125,7 @@ Goal: make it easy for an AI to write and organize notes, without any network ca
 - Sources: a file, the clipboard, or the inbox (`~/.jnote/inbox/*.json`). The inbox is checked once when the Tool Window gains focus (no watching, no polling). A notification "N AI notes waiting" opens the preview. Processed files move to `inbox/done/`.
 - Import upserts by `uid` (update if present, create otherwise). Unknown tags register automatically.
 - A preview dialog shows new N and updated M with titles, and the user chooses Apply or Cancel.
-- Right before applying, `jnote.pre-import.bak` is created (one file, overwritten each time).
+- Right before applying, a backup is created next to the DB (one file per DB, overwritten each time): the DB file name without `.db` plus `.pre-import.bak` (`jnote.pre-import.bak` for the default `jnote.db`), or `<name>.nodb.pre-import.bak` when the name has no `.db` suffix, so `work` and `work.db` never share a backup.
 - Import never deletes notes. Invalid items are skipped and their reasons are reported in one notification.
 
 ### 10.4 Reading

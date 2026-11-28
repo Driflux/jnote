@@ -6,6 +6,11 @@ import io.github.driflux.jnote.db.toNote
 import io.github.driflux.jnote.model.Note
 import io.github.driflux.jnote.model.NoteKind
 import io.github.driflux.jnote.model.NoteStatus
+import org.sqlite.JDBC
+import org.sqlite.SQLiteConfig
+import java.nio.file.Files
+import java.nio.file.Paths
+import java.nio.file.StandardCopyOption
 import java.sql.Connection
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -28,6 +33,9 @@ data class ImportPlan(val items: List<PlannedItem>, val skippedDuplicates: List<
 
 data class ImportResult(val created: Int, val updated: Int, val unchanged: Int)
 
+internal fun backupName(dbFileName: String): String =
+    if (dbFileName.endsWith(".db")) dbFileName.removeSuffix(".db") + ".pre-import.bak" else "$dbFileName.nodb.pre-import.bak"
+
 class PlanOutdatedException : IllegalStateException("notes changed since the preview; review the import again")
 
 class NoteImporter(
@@ -49,23 +57,29 @@ class NoteImporter(
     }
 
     fun apply(plan: ImportPlan, checkCanceled: () -> Unit = {}): CompletableFuture<ImportResult> = database.submit { c ->
+        checkCanceled()
         c.createStatement().use { it.execute("BEGIN IMMEDIATE") }
         try {
+            val classified = plan.items.map { planned ->
+                checkCanceled()
+                val item = classify(c, planned.note)
+                if (item is PlannedItem.Update && (planned is PlannedItem.Unchanged || item.emptiesMoreThan(planned))) throw PlanOutdatedException()
+                item
+            }
+            backup(c, checkCanceled)
             var created = 0
             var updated = 0
             var unchanged = 0
             val now = clock()
-            for (planned in plan.items) {
+            for (item in classified) {
                 checkCanceled()
-                val note = planned.note
-                when (val item = classify(c, note)) {
+                when (item) {
                     is PlannedItem.Create -> {
-                        insert(c, note, now)
+                        insert(c, item.note, now)
                         created++
                     }
                     is PlannedItem.Update -> {
-                        if (planned is PlannedItem.Unchanged || item.emptiesMoreThan(planned)) throw PlanOutdatedException()
-                        update(c, note, item.existing, now)
+                        update(c, item.note, item.existing, now)
                         updated++
                     }
                     is PlannedItem.Unchanged -> unchanged++
@@ -77,6 +91,37 @@ class NoteImporter(
         } catch (e: Throwable) {
             runCatching { c.createStatement().use { it.execute("ROLLBACK") } }.exceptionOrNull()?.let(e::addSuppressed)
             throw e
+        }
+    }
+
+    private fun backup(c: Connection, checkCanceled: () -> Unit) {
+        val file = c.createStatement().use { s ->
+            s.executeQuery("PRAGMA database_list").use { rs ->
+                var found: String? = null
+                while (rs.next()) if (rs.getString("name") == "main") found = rs.getString("file")
+                found
+            }
+        }
+        if (file.isNullOrEmpty()) return
+        val source = Paths.get(file)
+        val backup = source.resolveSibling(backupName(source.fileName.toString()))
+        val partial = Files.createTempFile(source.toAbsolutePath().parent, "jnote-pre-import-", ".tmp")
+        try {
+            val config = SQLiteConfig().apply {
+                setReadOnly(true)
+                setBusyTimeout(Database.BUSY_TIMEOUT_MS)
+            }
+            val reader = JDBC().connect("jdbc:sqlite:$source", config.toProperties()) ?: error("sqlite-jdbc rejected $source")
+            reader.use { r ->
+                r.prepareStatement("VACUUM INTO ?").use { s ->
+                    s.setString(1, partial.toString())
+                    s.execute()
+                }
+            }
+            checkCanceled()
+            Files.move(partial, backup, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            Files.deleteIfExists(partial)
         }
     }
 
