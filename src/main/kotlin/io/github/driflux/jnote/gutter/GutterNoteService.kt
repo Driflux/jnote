@@ -177,7 +177,7 @@ internal class GutterNoteService(private val project: Project) : Disposable, Pre
                 val database = databases.database
                 val notes = NoteRepository(database).listByPath(key, relPath)
                 val tags = TagRepository(database).tagsByPath(key, relPath)
-                notes.thenCombine(tags) { found, tagsByNote -> LoadedNotes(database, found.mapNotNull { CachedNote.of(it, tagsByNote[it.id].orEmpty()) }) }
+                notes.thenCombineAsync(tags, { found, tagsByNote -> LoadedNotes(database, found.mapNotNull { CachedNote.of(it, tagsByNote[it.id].orEmpty()) }) }, AppExecutorUtil.getAppExecutorService())
             }, AppExecutorUtil.getAppExecutorService())
 
     private fun failed(file: VirtualFile, relPath: String, error: Throwable) {
