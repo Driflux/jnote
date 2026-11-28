@@ -121,6 +121,24 @@ class NoteSelectionTest : BasePlatformTestCase() {
         assertEquals(ids[0].first, panel.list.selectedValue?.summary?.id)
     }
 
+    fun testClearRemovesARequestHeldAsADifferentStringInstanceWithTheSameValue() {
+        val pending = PendingNoteSelection()
+        pending.set(String("uid-1".toCharArray()))
+
+        pending.clear(String("uid-1".toCharArray()))
+
+        assertNull(pending.peek())
+    }
+
+    fun testClearKeepsARequestWithAnotherUid() {
+        val pending = PendingNoteSelection()
+        pending.set("uid-2")
+
+        pending.clear("uid-1")
+
+        assertEquals("uid-2", pending.peek())
+    }
+
     fun testRequestWaitingAcrossADatabaseSwitchDoesNotSelectANoteWithTheSameId() {
         val key = projectKey()
         val requested = repo.create(NewNote.code(key, "src/A.kt", 1, 1, "old database")).get()

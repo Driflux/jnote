@@ -148,7 +148,7 @@ class JNoteToolWindowTest : BasePlatformTestCase() {
         val panel = newPanel()
         awaitUntil("list loaded") { panel.list.model.size == 1 }
 
-        ApplicationManager.getApplication().messageBus.syncPublisher(NoteSelectRequested.TOPIC).noteSelectRequested(project, note.id)
+        ApplicationManager.getApplication().messageBus.syncPublisher(NoteSelectRequested.TOPIC).noteSelectRequested(project, note.uid)
         Disposer.dispose(panel)
         PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
 
