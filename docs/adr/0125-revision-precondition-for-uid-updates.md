@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-29
 - Issue: #125
-- PR: #TBD
+- PR: #153
 
 ## Context
 An import item with a known `uid` replaces that note (ADR 0017). The organize flow of the Claude Code skill (ADR 0021) reads rows from `v_notes_export`, builds updates from them, and writes them into the inbox. If the user edits or deletes one of those notes after the file is written and before they click Apply, Apply overwrites the newer edit or recreates the deleted note. The preview shows titles and counts, not field changes, so the user cannot see it. PR #104 only told the user to discard the file and ask again.
