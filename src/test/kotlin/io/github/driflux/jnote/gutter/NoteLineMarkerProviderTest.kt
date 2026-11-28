@@ -759,7 +759,7 @@ class NoteLineMarkerProviderTest : BasePlatformTestCase() {
         val cached = gutter.notesFor(file, "src/GutterA.txt")!!.notes.single()
 
         assertEquals(listOf("sql"), cached.tags)
-        assertEquals("why", cached.body)
+        assertEquals("why", cached.bodyPreview)
         assertEquals("Claude", cached.aiSource)
         assertEquals("l1\nl2", cached.snippetHead)
         assertEquals(2..8, cached.startLine..cached.endLine)

@@ -75,7 +75,7 @@ internal object NotePreviewPanel {
                 foreground = UIUtil.getContextHelpForeground()
             })
         }
-        if (note.body.isNotBlank()) details.add(textArea("body", NotePreviewText.body(note.body), monospaced = false))
+        if (note.bodyPreview.isNotEmpty()) details.add(textArea("body", note.bodyPreview, monospaced = false))
         if (note.snippetHead.isNotBlank()) details.add(textArea("snippet", note.snippetHead, monospaced = true))
         val links = JBPanel<JBPanel<*>>(FlowLayout(FlowLayout.LEFT, JBUI.scale(10), 0)).apply {
             add(ActionLink(JNoteBundle.message("toolWindow.detail.edit")) { actions.edit(note.id, note.uid) }.apply { name = "edit" })

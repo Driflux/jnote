@@ -50,21 +50,31 @@ class GutterLinesTest {
         assertEquals(emptyList<LineGroup>(), GutterLines.group(emptyList()))
     }
 
-    private fun stored(snapshot: String?): Note = Note(
-        1, "uid", NoteKind.CODE, "p", "a.kt", null, 3, 9, snapshot, NoteStatus.APPROX, "title", "body", "Claude", null, null, 1, 1,
+    private fun stored(snapshot: String?, body: String = "body"): Note = Note(
+        1, "uid", NoteKind.CODE, "p", "a.kt", null, 3, 9, snapshot, NoteStatus.APPROX, "title", body, "Claude", null, null, 1, 1,
     )
 
     @Test
     fun cachedNoteKeepsWhatThePreviewNeeds() {
         val note = CachedNote.of(stored("l1\nl2\nl3\nl4\nl5\nl6\nl7"), listOf(Tag(1, "sql"), Tag(2, "api")))!!
         assertEquals("title", note.title)
-        assertEquals("body", note.body)
+        assertEquals("body", note.bodyPreview)
         assertEquals(listOf("sql", "api"), note.tags)
         assertEquals("Claude", note.aiSource)
         assertEquals(NoteStatus.APPROX, note.status)
         assertEquals(3, note.startLine)
         assertEquals(9, note.endLine)
         assertEquals("l1\nl2\nl3\nl4\nl5", note.snippetHead)
+    }
+
+    @Test
+    fun cachedNoteHoldsOnlyTheCutBodyEvenWhenTheBodyIsPaddedWithWhitespace() {
+        val padding = " \n".repeat(1_000_000)
+
+        assertEquals("why", CachedNote.of(stored(null, body = padding + "why" + padding), emptyList())!!.bodyPreview)
+        assertEquals("", CachedNote.of(stored(null, body = padding), emptyList())!!.bodyPreview)
+        val long = CachedNote.of(stored(null, body = padding + "x".repeat(5_000) + padding), emptyList())!!.bodyPreview
+        assertEquals("x".repeat(NotePreviewText.BODY_MAX_CHARS) + "…", long)
     }
 
     @Test
