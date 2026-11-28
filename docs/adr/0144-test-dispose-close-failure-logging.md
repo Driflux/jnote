@@ -24,5 +24,6 @@ ADR 0057 (PR #85) made `DatabaseService.dispose()` close the old database on a p
 - Cons and what we accept
   - One more mutable `internal` field on the service, set only by tests, like the existing `defaultPath`.
   - The test depends on `LoggedErrorProcessor`, a test framework class.
+  - The test keeps the warning collector installed until the gate is released, `dispose()` ran again and a 300 ms settle passed, so a second duplicate warning from the dispose path would make `warnings.single()` fail. The settle is time based because the pooled dispose task exposes no completion handle.
 - Follow-up work
   - None.
