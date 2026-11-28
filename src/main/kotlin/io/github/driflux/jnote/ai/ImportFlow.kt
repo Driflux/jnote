@@ -21,12 +21,22 @@ class ImportFlow(
         ApplicationManager.getApplication().messageBus.syncPublisher(NotesChanged.TOPIC).notesChanged()
     },
 ) {
-    fun start(sources: List<ImportSource>, onApplied: (ImportResult) -> Unit = {}) {
-        PlanTask(onApplied, null) { checkCanceled -> ImportPreparation.prepare(sources, checkCanceled) }.queue()
+    fun start(sources: List<ImportSource>, onFinished: (ImportOutcome) -> Unit = {}) {
+        PlanTask(Finish(onFinished), null) { checkCanceled -> ImportPreparation.prepare(sources, checkCanceled) }.queue()
+    }
+
+    private class Finish(private val callback: (ImportOutcome) -> Unit) {
+        private var done = false
+
+        operator fun invoke(outcome: ImportOutcome) {
+            if (done) return
+            done = true
+            callback(outcome)
+        }
     }
 
     private inner class PlanTask(
-        private val onApplied: (ImportResult) -> Unit,
+        private val finish: Finish,
         private val bound: NoteImporter?,
         private val prepare: (checkCanceled: () -> Unit) -> PreparedImport,
     ) : Task.Backgroundable(project, JNoteBundle.message("task.import.reading"), true) {
@@ -49,33 +59,53 @@ class ImportFlow(
         }
 
         override fun onSuccess() {
-            if (project.isDisposed) return
-            val ready = prepared ?: return
-            val planned = plan ?: return
-            val chosen = target ?: return
+            val ready = prepared
+            val planned = plan
+            val chosen = target
+            if (project.isDisposed || ready == null || planned == null || chosen == null) return finish(ImportOutcome.NotApplied)
+            try {
+                decide(ready, planned, chosen)
+            } catch (e: Throwable) {
+                finish(ImportOutcome.NotApplied)
+                throw e
+            }
+        }
+
+        private fun decide(ready: PreparedImport, planned: ImportPlan, chosen: NoteImporter) {
             when {
-                planned.creates.isEmpty() && planned.updates.isEmpty() && ready.notes.isEmpty() && ready.problems.isNotEmpty() ->
+                planned.creates.isEmpty() && planned.updates.isEmpty() && ready.notes.isEmpty() && ready.problems.isNotEmpty() -> {
                     notify("notification.import.failed.title", ImportMessages.problemList(ready.problems), NotificationType.ERROR)
+                    finish(
+                        if (ready.decodedSources.isEmpty()) ImportOutcome.NotApplied
+                        else ImportOutcome.Finished(ImportResult(0, 0, 0), ready.decodedSources),
+                    )
+                }
                 planned.creates.isEmpty() && planned.updates.isEmpty() -> {
                     notify(
                         "notification.import.nothing.title",
                         join(JNoteBundle.message("notification.import.nothing.content"), ImportMessages.problemList(ready.problems)),
                         if (ready.problems.isEmpty()) NotificationType.INFORMATION else NotificationType.WARNING,
                     )
-                    onApplied(ImportResult(0, 0, planned.unchanged.size))
+                    finish(ImportOutcome.Finished(ImportResult(0, 0, planned.unchanged.size), ready.decodedSources))
                 }
-                askApproval(project, planned, ready.problems) && !project.isDisposed -> ApplyTask(chosen, planned, ready, onApplied).queue()
+                askApproval(project, planned, ready.problems) && !project.isDisposed -> ApplyTask(chosen, planned, ready, finish).queue()
+                else -> finish(ImportOutcome.NotApplied)
             }
         }
 
-        override fun onThrowable(error: Throwable) = failed(error)
+        override fun onCancel() = finish(ImportOutcome.NotApplied)
+
+        override fun onThrowable(error: Throwable) {
+            failed(error)
+            finish(ImportOutcome.NotApplied)
+        }
     }
 
     private inner class ApplyTask(
         private val target: NoteImporter,
         private val plan: ImportPlan,
         private val prepared: PreparedImport,
-        private val onApplied: (ImportResult) -> Unit,
+        private val finish: Finish,
     ) : Task.Backgroundable(project, JNoteBundle.message("task.import.applying"), true) {
         @Volatile
         private var result: ImportResult? = null
@@ -91,27 +121,42 @@ class ImportFlow(
             }
         }
 
+        override fun onCancel() = if (result != null) onSuccess() else finish(ImportOutcome.NotApplied)
+
         override fun onSuccess() {
             if (outdated) {
-                if (!project.isDisposed) PlanTask(onApplied, target) { prepared }.queue()
+                if (project.isDisposed) return finish(ImportOutcome.NotApplied)
+                try {
+                    PlanTask(finish, target) { prepared }.queue()
+                } catch (e: Throwable) {
+                    finish(ImportOutcome.NotApplied)
+                    throw e
+                }
                 return
             }
-            val done = result ?: return
-            publish()
-            if (project.isDisposed) return
-            val content = join(
-                JNoteBundle.message("notification.import.done.content", done.created, done.updated, done.unchanged),
-                ImportMessages.problemList(prepared.problems),
-            )
-            notify(
-                "notification.import.done.title",
-                content,
-                if (prepared.problems.isEmpty()) NotificationType.INFORMATION else NotificationType.WARNING,
-            )
-            onApplied(done)
+            val done = result ?: return finish(ImportOutcome.NotApplied)
+            try {
+                publish()
+                if (!project.isDisposed) {
+                    val content = join(
+                        JNoteBundle.message("notification.import.done.content", done.created, done.updated, done.unchanged),
+                        ImportMessages.problemList(prepared.problems),
+                    )
+                    notify(
+                        "notification.import.done.title",
+                        content,
+                        if (prepared.problems.isEmpty()) NotificationType.INFORMATION else NotificationType.WARNING,
+                    )
+                }
+            } finally {
+                finish(ImportOutcome.Finished(done, prepared.decodedSources))
+            }
         }
 
-        override fun onThrowable(error: Throwable) = failed(error)
+        override fun onThrowable(error: Throwable) {
+            failed(error)
+            finish(ImportOutcome.NotApplied)
+        }
     }
 
     private fun <T> unwrap(block: () -> T): T = try {

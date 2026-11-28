@@ -14,13 +14,20 @@ sealed interface ImportProblem {
     data class DuplicateAcrossDocuments(override val document: String, val uid: String) : ImportProblem
 }
 
-data class PreparedImport(val notes: List<FormatNote>, val problems: List<ImportProblem>)
+data class PreparedImport(val notes: List<FormatNote>, val problems: List<ImportProblem>, val decodedSources: Set<Int> = emptySet())
+
+sealed interface ImportOutcome {
+    data class Finished(val result: ImportResult, val decodedSources: Set<Int>) : ImportOutcome
+
+    data object NotApplied : ImportOutcome
+}
 
 internal object ImportPreparation {
     fun prepare(sources: List<ImportSource>, checkCanceled: () -> Unit = {}): PreparedImport {
         val problems = mutableListOf<ImportProblem>()
         val decoded = mutableListOf<Pair<Int, FormatNote>>()
         val uidsByDocument = mutableMapOf<String, MutableSet<Int>>()
+        val decodedSources = mutableSetOf<Int>()
         sources.forEachIndexed { index, source ->
             checkCanceled()
             val text = try {
@@ -34,6 +41,7 @@ internal object ImportPreparation {
             when (val result = NoteFormatCodec.decode(text)) {
                 is DecodeResult.Rejected -> problems += ImportProblem.Rejected(source.name, result.error)
                 is DecodeResult.Decoded -> {
+                    decodedSources += index
                     problems += result.skipped.map { ImportProblem.Skipped(source.name, it) }
                     decoded += result.notes.map { index to it }
                     (result.notes.mapNotNull { it.uid } + result.skipped.mapNotNull { it.uid })
@@ -45,6 +53,6 @@ internal object ImportPreparation {
         problems += shared.map { (uid, documents) ->
             ImportProblem.DuplicateAcrossDocuments(documents.sorted().joinToString(", ") { sources[it].name }, uid)
         }
-        return PreparedImport(decoded.map { it.second }.filter { it.uid !in shared }, problems)
+        return PreparedImport(decoded.map { it.second }.filter { it.uid !in shared }, problems, decodedSources)
     }
 }
