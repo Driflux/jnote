@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-29
 - Issue: #152
-- PR: #TBD
+- PR: #161
 
 ## Context
 The pre-import backup (ADR 0017, intent.md section 10.3) is a full copy of the notes database. `NoteImporter.backup()` created its temp file with `Files.createTempFile` next to the database and let `VACUUM INTO` fill it. On POSIX file systems `createTempFile` creates the file as `rw-------`, which `backupIsReadableOnlyByTheOwner` checks. On file systems with ACLs and no POSIX permissions (NTFS on Windows), the JDK passes no attributes and the file inherits the folder's ACL. A database kept in a shared folder whose own ACL was narrowed by hand would then get a backup that other users can read.
