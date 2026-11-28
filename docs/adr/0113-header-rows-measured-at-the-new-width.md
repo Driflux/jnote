@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-27
 - Issue: #113
-- PR: linked from issue #113
+- PR: #136
 
 ## Context
 The Tool Window header has two `WrapLayout` rows: the filter row (All projects, Current file, AI notes only, kind filter) beside the spinner, and the tag chip bar. `WrapLayout` computes its preferred height from the container's current width. When the Tool Window narrows, the outer `BorderLayout` asks for the header height before the rows receive the new width, so the height is measured at the old, wider width. The rows then lay out at the new width, wrap to more lines than the height allows, and the extra lines are cut off. They stay cut off until something else triggers a layout.
@@ -12,6 +12,8 @@ A headless test that lays out the panel once from the top, as one Swing validati
 
 ## Decision
 `JNotePanel.doLayout()` gives both rows the width they will receive before `BorderLayout` asks for preferred sizes: the panel width minus the insets of the panel and the filter bar, and for the filter row also minus the header insets and the spinner width when the spinner is visible. One layout pass then measures and places the rows at the same width.
+
+`doLayout` sets the size before calling `super.doLayout()` because `WrapLayout` measures its height from the container's current width. Without that, the `BorderLayout` of `filterBar` would ask for the header height at the old width. The header panels (`filterBar`, `header`, `filterRow`) are fields so that `doLayout` can read their insets.
 
 ## Alternatives considered
 - **Revalidate on resize** (a `ComponentListener` that calls `revalidate()` when a row's preferred height differs from its height). It needs a second layout pass, so the clipped frame is still painted once, and it cannot be checked headlessly because `revalidate` does nothing for a component that is not showing. Rejected.
