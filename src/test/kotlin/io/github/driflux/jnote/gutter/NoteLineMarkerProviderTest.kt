@@ -246,7 +246,6 @@ class NoteLineMarkerProviderTest : BasePlatformTestCase() {
 
     fun testThePreviewIsAvailableRightAfterTheFirstLoadOpenedTheDatabase() {
         note("GutterCoveringFirstOpen.txt", 2, 4, "range")
-        // 경로는 그대로 두고 열린 DB만 닫아, 첫 패스는 아직 열리지 않은 DB를 보고 로드가 DB를 연다
         dbService.switchTo(dir.resolve("jnote.db"))
         openFile("GutterCoveringFirstOpen.txt", lines(10))
         directPass()

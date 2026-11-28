@@ -129,7 +129,6 @@ class FileNoteCacheTest {
 
         assertEquals(listOf(note(1)), lookup("a"))
         assertEquals(2, loads.size)
-        // 읽는 동안 더 조회해도 다시 읽지 않는다
         assertEquals(listOf(note(1)), lookup("a"))
         assertEquals(2, loads.size)
 
@@ -160,7 +159,6 @@ class FileNoteCacheTest {
 
         assertNull(lookup("a"))
         val before = loads.size
-        // clear 전에 시작한 읽기가 늦게 끝나도 새 항목을 덮거나 콜백을 부르지 않는다
         loads[1].second.complete(listOf(note(9)))
         assertEquals(before, loads.size)
         assertNull(lookup("a"))

@@ -90,22 +90,17 @@ internal class GutterNoteService(private val project: Project) : Disposable, Pre
 
     fun notesFor(file: VirtualFile, relPath: String): LoadedNotes? {
         if (disposed) return null
-        // DB 관측과 캐시 항목 선택을 한 락에서 해, 늦은 패스가 새 DB 의 항목을 옛 DB 기준으로 바꾸지 못하게 한다.
-        // lookup 은 로드를 제출만 하고 콜백은 캐시 실행기에서 돌므로 이 락 안에서 기다리는 일은 없다
         return synchronized(this) {
             val database = discardIfDatabaseChanged()
             cache.lookup(relPath, database, onChanged = { restart(file) }, onFailed = { failed(file, relPath, it) })
         }
     }
 
-    /** 노트를 읽은 DB 가 이제 현재 DB 가 아니면 null. 늦은 패스는 아이콘도 바도 그리지 않는다. */
     fun track(document: Document, relPath: String, loaded: LoadedNotes): List<CachedNote>? {
         val database = loaded.database ?: return loaded.notes
         return syncIfCurrent(document, relPath, database, loaded.notes)
     }
 
-    // discardIfDatabaseChanged 가 전환을 기록하고 추적을 비우는 락에서 현재 DB 를 확인한다.
-    // 그 뒤의 전환은 다음 패스의 discard 가 이 락을 기다렸다가 추적을 비우므로, 늦은 결과가 새 DB 의 추적을 덮지 못한다
     private fun syncIfCurrent(document: Document, relPath: String, database: Database, notes: List<CachedNote>): List<CachedNote>? =
         synchronized(this) {
             if (DatabaseService.getInstance().current().database !== database) null else positions.sync(document, relPath, database, notes)
@@ -134,7 +129,6 @@ internal class GutterNoteService(private val project: Project) : Disposable, Pre
 
     private fun discardIfDatabaseChanged(): Database? {
         synchronized(this) {
-            // 락 밖에서 읽으면 늦게 들어온 패스가 옛 DB 를 다시 기록하고 새 DB 의 추적을 비울 수 있다
             val now = DatabaseService.getInstance().current()
             val seen = seenDatabase
             val same = seen != null && seen.path == now.path && (seen.database == null || seen.database === now.database)
@@ -161,7 +155,6 @@ internal class GutterNoteService(private val project: Project) : Disposable, Pre
 
     private fun load(relPath: String): CompletableFuture<LoadedNotes> =
         CompletableFuture.supplyAsync({ project.service<ProjectKeyService>().resolve().key }, AppExecutorUtil.getAppExecutorService())
-            // 키 조회가 먼저 끝나면 thenCompose 는 붙이는 스레드(서비스 락을 잡은 notesFor, EDT 일 수 있다)에서 돌므로 앱 실행기에서 돌게 한다
             .thenComposeAsync({ key ->
                 val databases = DatabaseService.getInstance()
                 if (databases.openDatabaseOrNull() == null && !Files.exists(databases.currentPath())) {

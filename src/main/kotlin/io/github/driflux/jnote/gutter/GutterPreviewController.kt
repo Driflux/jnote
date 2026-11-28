@@ -9,7 +9,6 @@ internal interface PreviewHandle {
     fun close()
 }
 
-/** 한 줄을 덮는 노트(하나 이상)와 그 노트를 캐시에 채운 DB. 카드의 동작이 다른 DB에 묶이지 않도록 둘을 함께 넘긴다. */
 internal class PreviewNotes(val database: io.github.driflux.jnote.db.Database, val notes: List<CachedNote>)
 
 internal interface PreviewSource {

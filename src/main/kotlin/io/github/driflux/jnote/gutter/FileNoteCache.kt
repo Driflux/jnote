@@ -6,7 +6,6 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicInteger
 
-/** 한 파일의 노트와 그 노트를 실제로 읽은 DB. DB 파일이 없어 읽지 않았으면 database 는 null. */
 internal class LoadedNotes(val database: Database?, val notes: List<CachedNote>)
 
 internal class FileNoteCache(
@@ -14,7 +13,6 @@ internal class FileNoteCache(
     private val callbackExecutor: Executor = AppExecutorUtil.getAppExecutorService(),
     private val maxFiles: Int = MAX_FILES,
 ) {
-    // replacing: 다른 DB 에서 읽은 항목을 바꾼 새 항목. 첫 결과가 비어 있어도 이전 아이콘과 바를 지우도록 변경으로 알린다
     private class Entry(var replacing: Boolean = false) {
         var loaded: LoadedNotes? = null
 
@@ -36,7 +34,6 @@ internal class FileNoteCache(
         synchronized(lock) {
             if (entries.size >= maxFiles && relPath !in entries) entries.clear()
             val found = entries[relPath]
-            // 다른 DB 에서 읽은 항목은 새 항목으로 바꿔 지금 DB 에서 다시 읽는다. 진행 중이던 옛 로드의 결과는 clear 때처럼 버려진다
             entry = when {
                 found == null -> Entry().also { entries[relPath] = it }
                 found.loaded?.database.let { it != null && it !== database } -> Entry(replacing = true).also { entries[relPath] = it }
