@@ -101,6 +101,25 @@ class NoteSelectionTest : BasePlatformTestCase() {
         assertEquals(ids[2], panel.list.selectedValue?.summary?.id)
     }
 
+    fun testHandledRequestForAnIdOutsideTheLongCacheDoesNotComeBackOnReload() {
+        val key = projectKey()
+        val ids = (1..130).map { repo.create(NewNote.code(key, "src/A.kt", 1, 1, "n$it")).get().id }
+        val target = ids.last()
+        assertTrue(target >= 128)
+        val panel = newPanel()
+        awaitUntil("list loaded") { panel.list.model.size == ids.size }
+        NoteSelection.request(project, target) { }
+        awaitUntil("selected") { panel.list.selectedValue?.summary?.id == target }
+        assertNull(project.service<PendingNoteSelection>().peek())
+
+        panel.list.selectedIndex = (0 until panel.list.model.size).first { panel.list.model.getElementAt(it).summary.id == ids[0] }
+        repo.create(NewNote.code(key, "src/B.kt", 1, 1, "added")).get()
+        panel.reload()
+        awaitUntil("reloaded") { panel.list.model.size == ids.size + 1 }
+
+        assertEquals(ids[0], panel.list.selectedValue?.summary?.id)
+    }
+
     fun testRequestPublishesTheTopicWithProjectAndId() {
         val received = mutableListOf<Long>()
         ApplicationManager.getApplication().messageBus.connect(testRootDisposable)
