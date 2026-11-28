@@ -225,17 +225,17 @@ class NoteRepository(
         }
     }
 
-    internal fun deleteReturningTagIds(targets: List<Pair<Long, String>>): CompletableFuture<List<Pair<Note, List<Long>>>> = database.submit { c ->
+    internal fun deleteReturningTagIds(uids: List<String>): CompletableFuture<List<Pair<Note, List<Long>>>> = database.submit { c ->
         c.createStatement().use { it.execute("BEGIN IMMEDIATE") }
         try {
-            val result = targets.mapNotNull { (id, uid) ->
-                findById(c, id)?.takeIf { it.uid == uid }?.let { note ->
+            val result = uids.mapNotNull { uid ->
+                findByUid(c, uid)?.let { note ->
                     val tagIds = c.prepareStatement("SELECT tag_id FROM note_tag WHERE note_id = ? ORDER BY tag_id").use { s ->
-                        s.setLong(1, id)
+                        s.setLong(1, note.id)
                         s.executeQuery().use { rs -> generateSequence { if (rs.next()) rs.getLong(1) else null }.toList() }
                     }
                     c.prepareStatement("DELETE FROM note WHERE id = ?").use { s ->
-                        s.setLong(1, id)
+                        s.setLong(1, note.id)
                         s.executeUpdate()
                     }
                     note to tagIds
