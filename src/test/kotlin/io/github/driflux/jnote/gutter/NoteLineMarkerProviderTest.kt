@@ -274,6 +274,17 @@ class NoteLineMarkerProviderTest : BasePlatformTestCase() {
         assertEquals(listOf("new"), gutter.notesCovering(document, 9)?.notes.orEmpty().map { it.title })
     }
 
+    fun testALatePassFromTheOldDatabaseIsRefusedRightAfterASwitchBeforeTheNewOneOpens() {
+        val file = openFile("GutterLateTrackUnopened.txt", lines(20))
+        note("GutterLateTrackUnopened.txt", 5, 5, "old")
+        loadedMarkers()
+        val stale = gutter.notesFor(file, "src/GutterLateTrackUnopened.txt")!!
+        dbService.switchTo(dir.resolve("unopened.db"))
+        gutter.notesFor(file, "src/GutterLateTrackUnopened.txt")
+
+        assertNull(gutter.track(myFixture.editor.document, "src/GutterLateTrackUnopened.txt", stale))
+    }
+
     fun testAMultiLineNoteDrawsABarOverItsRangeAndASingleLineNoteDoesNot() {
         openFile("GutterBars.txt", lines(20))
         note("GutterBars.txt", 3, 7, "range")

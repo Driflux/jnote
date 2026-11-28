@@ -77,9 +77,9 @@ internal class GutterNoteService(private val project: Project) : Disposable, Pre
         val file = FileDocumentManager.getInstance().getFile(document) ?: return null
         val relPath = AnchorLines.relativePath(project.basePath, file.path) ?: return null
         val loaded = cache.peek(relPath) ?: return null
-        val database = loaded.database?.takeIf { it === DatabaseService.getInstance().current().database } ?: return null
+        val database = loaded.database ?: return null
         if (loaded.notes.isEmpty()) return null
-        val tracked = syncIfStillSeen(document, relPath, database, loaded.notes) ?: return null
+        val tracked = syncIfCurrent(document, relPath, database, loaded.notes) ?: return null
         val covering = NotePreviewText.covering(tracked, line + 1)
         return if (covering.isEmpty()) null else PreviewNotes(database, covering)
     }
@@ -94,17 +94,17 @@ internal class GutterNoteService(private val project: Project) : Disposable, Pre
         return cache.lookup(relPath, database, onChanged = { restart(file) }, onFailed = { failed(file, relPath, it) })
     }
 
-    /** 다른 DB 를 기록한 패스가 그 사이 지나갔으면 null. 늦은 패스는 아이콘도 바도 그리지 않는다. */
+    /** 노트를 읽은 DB 가 이제 현재 DB 가 아니면 null. 늦은 패스는 아이콘도 바도 그리지 않는다. */
     fun track(document: Document, relPath: String, loaded: LoadedNotes): List<CachedNote>? {
         val database = loaded.database ?: return loaded.notes
-        return syncIfStillSeen(document, relPath, database, loaded.notes)
+        return syncIfCurrent(document, relPath, database, loaded.notes)
     }
 
-    // discardIfDatabaseChanged 가 전환을 기록하고 추적을 비우는 락에서 확인해, 전환 전에 읽은 늦은 결과가 새 DB 의 추적을 덮지 않게 한다
-    private fun syncIfStillSeen(document: Document, relPath: String, database: Database, notes: List<CachedNote>): List<CachedNote>? =
+    // discardIfDatabaseChanged 가 전환을 기록하고 추적을 비우는 락에서 현재 DB 를 확인한다.
+    // 그 뒤의 전환은 다음 패스의 discard 가 이 락을 기다렸다가 추적을 비우므로, 늦은 결과가 새 DB 의 추적을 덮지 못한다
+    private fun syncIfCurrent(document: Document, relPath: String, database: Database, notes: List<CachedNote>): List<CachedNote>? =
         synchronized(this) {
-            val seen = seenDatabase?.database
-            if (seen != null && seen !== database) null else positions.sync(document, relPath, database, notes)
+            if (DatabaseService.getInstance().current().database !== database) null else positions.sync(document, relPath, database, notes)
         }
 
     private fun writeBack(document: Document) {
@@ -129,8 +129,9 @@ internal class GutterNoteService(private val project: Project) : Disposable, Pre
     }
 
     private fun discardIfDatabaseChanged(): Database? {
-        val now = DatabaseService.getInstance().current()
         synchronized(this) {
+            // 락 밖에서 읽으면 늦게 들어온 패스가 옛 DB 를 다시 기록하고 새 DB 의 추적을 비울 수 있다
+            val now = DatabaseService.getInstance().current()
             val seen = seenDatabase
             val same = seen != null && seen.path == now.path && (seen.database == null || seen.database === now.database)
             seenDatabase = now
@@ -138,8 +139,8 @@ internal class GutterNoteService(private val project: Project) : Disposable, Pre
             cache.clear()
             positions.clear()
             failureReported.set(false)
+            return now.database
         }
-        return now.database
     }
 
     private fun onNotesChanged() {
