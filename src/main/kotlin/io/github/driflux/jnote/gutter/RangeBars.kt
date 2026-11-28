@@ -56,7 +56,6 @@ internal class RangeBars(private val project: Project) {
     }
 
     fun clearIfIconsOff() {
-        // EDT에서 다시 확인하고 같은 작업에서 정리해야, 그 사이 다시 켜져 들어온 요청과 바를 지우지 않는다
         if (!iconsOn()) runOnEdt { if (!iconsOn()) clear() }
     }
 
@@ -72,7 +71,6 @@ internal class RangeBars(private val project: Project) {
 
     private fun apply(document: Document, bars: List<RangeBar>, stamp: Long) {
         if (disposed || requested[document].orEmpty() != bars) return
-        // 옵션을 끄기 전에 시작한 패스가 정리 뒤에 요청을 남길 수 있다
         if (bars.isNotEmpty() && (!iconsOn() || document.modificationStamp != stamp || EditorFactory.getInstance().editors(document, project).findAny().isEmpty)) {
             requested.remove(document, bars)
             return

@@ -1,5 +1,6 @@
 package io.github.driflux.jnote.gutter
 
+import com.intellij.application.options.editor.EditorOptionsListener
 import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
@@ -45,6 +46,10 @@ internal class GutterNoteService(private val project: Project) : Disposable, Pre
     init {
         val appBus = ApplicationManager.getApplication().messageBus.connect(this)
         appBus.subscribe(NotesChanged.TOPIC, NotesChangedListener { onNotesChanged() })
+        appBus.subscribe(
+            EditorOptionsListener.GUTTER_ICONS_CONFIGURABLE_TOPIC,
+            EditorOptionsListener { bars.clearIfIconsOff() },
+        )
         appBus.subscribe(
             FileDocumentManagerListener.TOPIC,
             object : FileDocumentManagerListener {

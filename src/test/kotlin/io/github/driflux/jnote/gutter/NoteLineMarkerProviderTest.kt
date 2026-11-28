@@ -385,6 +385,29 @@ class NoteLineMarkerProviderTest : BasePlatformTestCase() {
         }
     }
 
+    fun testApplyingTheGutterIconsPageRemovesTheBarsWithoutADaemonRun() {
+        val settings = LineMarkerSettings.getSettings()
+        val provider = NoteLineMarkerProvider()
+        val wasEnabled = settings.isEnabled(provider)
+        try {
+            settings.setEnabled(provider, true)
+            openFile("GutterBarsApplied.txt", lines(20))
+            note("GutterBarsApplied.txt", 3, 7, "range")
+            loadedMarkers()
+            settle()
+            assertEquals(listOf(3 to 7), barLines())
+
+            settings.setEnabled(provider, false)
+            ApplicationManager.getApplication().messageBus
+                .syncPublisher(com.intellij.application.options.editor.EditorOptionsListener.GUTTER_ICONS_CONFIGURABLE_TOPIC)
+                .changesApplied()
+            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+            assertTrue(barLines().isEmpty())
+        } finally {
+            settings.setEnabled(provider, wasEnabled)
+        }
+    }
+
     fun testAnEditBeforeTheBarIsAppliedDropsTheStaleRequestAndTheNextPassRedrawsIt() {
         openFile("GutterBarsStale.txt", lines(20))
         val document = myFixture.editor.document
