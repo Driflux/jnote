@@ -251,7 +251,7 @@ class ImportFlowTest : BasePlatformTestCase() {
 
         assertEquals(emptyList<String>(), titles())
         assertEquals("mine", Files.readString(inTheWay))
-        assertTrue(applied.isEmpty())
+        assertEquals(listOf(ImportOutcome.NotApplied), outcomes)
         val shown = notifications.single()
         assertEquals(NotificationType.ERROR, shown.type)
         assertEquals(JNoteBundle.message("notification.import.backupInTheWay.content", inTheWay.toRealPath().toString()), shown.content)
@@ -264,6 +264,7 @@ class ImportFlowTest : BasePlatformTestCase() {
 
         assertEquals(emptyList<String>(), titles())
         assertEquals("unfinished", Files.readString(journal))
+        assertEquals(listOf(ImportOutcome.NotApplied), outcomes)
         val shown = notifications.single()
         assertEquals(NotificationType.ERROR, shown.type)
         assertEquals(JNoteBundle.message("notification.import.backupJournal.content", journal.toRealPath().toString()), shown.content)
