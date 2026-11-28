@@ -21,15 +21,10 @@ class ImportFlow(
         ApplicationManager.getApplication().messageBus.syncPublisher(NotesChanged.TOPIC).notesChanged()
     },
 ) {
-    /**
-     * [onFinished]는 흐름이 끝날 때 EDT에서 정확히 한 번 불린다. 반영했거나 반영할 것이 없으면 [ImportOutcome.Finished],
-     * 거절·취소·실패·프로젝트 닫힘이면 [ImportOutcome.NotApplied]다.
-     */
     fun start(sources: List<ImportSource>, onFinished: (ImportOutcome) -> Unit = {}) {
         PlanTask(Finish(onFinished), null) { checkCanceled -> ImportPreparation.prepare(sources, checkCanceled) }.queue()
     }
 
-    /** 끝 알림을 한 번만 보내도록 감싼다. EDT에서만 부른다. */
     private class Finish(private val callback: (ImportOutcome) -> Unit) {
         private var done = false
 
@@ -71,7 +66,6 @@ class ImportFlow(
             try {
                 decide(ready, planned, chosen)
             } catch (e: Throwable) {
-                // 미리보기나 다음 작업 시작이 실패해도 원본(inbox 파일 등)이 정리되도록 끝을 알린다. 아직 쓴 것은 없다
                 finish(ImportOutcome.NotApplied)
                 throw e
             }
@@ -81,7 +75,10 @@ class ImportFlow(
             when {
                 planned.creates.isEmpty() && planned.updates.isEmpty() && ready.notes.isEmpty() && ready.problems.isNotEmpty() -> {
                     notify("notification.import.failed.title", ImportMessages.problemList(ready.problems), NotificationType.ERROR)
-                    finish(ImportOutcome.NotApplied)
+                    finish(
+                        if (ready.decodedSources.isEmpty()) ImportOutcome.NotApplied
+                        else ImportOutcome.Finished(ImportResult(0, 0, 0), ready.decodedSources),
+                    )
                 }
                 planned.creates.isEmpty() && planned.updates.isEmpty() -> {
                     notify(
@@ -124,19 +121,21 @@ class ImportFlow(
             }
         }
 
-        // 마지막 취소 확인 뒤 커밋까지 간 경우 플랫폼은 onCancel을 부르지만 DB에는 이미 반영되었다
-        override fun onCancel() = if (result != null || outdated) onSuccess() else finish(ImportOutcome.NotApplied)
+        override fun onCancel() = if (result != null) onSuccess() else finish(ImportOutcome.NotApplied)
 
         override fun onSuccess() {
             if (outdated) {
-                // 쓴 것이 없으므로 같은 노트, 같은 DB로 다시 계획해 새 미리보기를 보여 준다
-                if (project.isDisposed) finish(ImportOutcome.NotApplied) else PlanTask(finish, target) { prepared }.queue()
+                if (project.isDisposed) return finish(ImportOutcome.NotApplied)
+                try {
+                    PlanTask(finish, target) { prepared }.queue()
+                } catch (e: Throwable) {
+                    finish(ImportOutcome.NotApplied)
+                    throw e
+                }
                 return
             }
             val done = result ?: return finish(ImportOutcome.NotApplied)
-            // 커밋은 끝났으므로 발행이나 알림이 실패해도, 프로젝트가 닫혔어도 반영된 것으로 끝낸다
             try {
-                // 다른 창도 새로 읽도록 프로젝트가 닫혔어도 알린다
                 publish()
                 if (!project.isDisposed) {
                     val content = join(

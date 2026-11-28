@@ -50,7 +50,6 @@ class InboxReviewTest : BasePlatformTestCase() {
 
     private fun names(dir: Path) = if (Files.isDirectory(dir)) Files.list(dir).use { s -> s.map { it.fileName.toString() }.sorted().toList() } else emptyList()
 
-    /** 흐름 대신 원본을 읽기만 하고 정한 결과로 끝낸다. */
     private fun fakeFlow(outcome: (List<Result<String>>) -> ImportOutcome, reads: MutableList<List<Result<String>>> = mutableListOf()) =
         { _: Project, sources: List<ImportSource>, done: (ImportOutcome) -> Unit ->
             val results = sources.map { runCatching { it.read() } }
@@ -93,7 +92,6 @@ class InboxReviewTest : BasePlatformTestCase() {
         val seen = inbox.scan()
         val firstReads = mutableListOf<List<Result<String>>>()
         val secondReads = mutableListOf<List<Result<String>>>()
-        // 첫 창은 읽은(선점한) 뒤 미리보기를 보는 중이라 아직 끝내지 않는다
         var finishFirst: (() -> Unit)? = null
         val first = { _: Project, sources: List<ImportSource>, done: (ImportOutcome) -> Unit ->
             firstReads += sources.map { runCatching { it.read() } }

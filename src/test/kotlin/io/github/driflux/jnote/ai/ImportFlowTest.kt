@@ -114,6 +114,14 @@ class ImportFlowTest : BasePlatformTestCase() {
         assertEquals(listOf(ImportOutcome.NotApplied), outcomes)
     }
 
+    fun testEmptyDocumentNextToARejectedOneCountsAsDecoded() {
+        run(flow { true }, doc(), "not json")
+
+        assertTrue(asked.isEmpty())
+        assertEquals(NotificationType.ERROR, notifications.single().type)
+        assertEquals(setOf(0), (outcomes.single() as ImportOutcome.Finished).decodedSources)
+    }
+
     fun testChangeAfterThePreviewShowsANewPreview() {
         val note = repo.create(NewNote.free("plain")).get()
         val answers = AtomicInteger()
@@ -157,7 +165,6 @@ class ImportFlowTest : BasePlatformTestCase() {
 
     fun testFailingPreviewStillFinishesAsNotApplied() {
         val failing = ImportFlow(project, importer = { NoteImporter(db) }, askApproval = { _, _, _ -> error("dialog failed") }, publish = {})
-        // 테스트에서는 작업이 동기로 돌아 실패가 호출한 쪽으로 그대로 올라온다
         try {
             failing.start(listOf(ImportSource("d.json") { doc("""{"kind":"FREE","title":"a"}""") })) { outcomes += it }
             PlatformTestUtil.waitWithEventsDispatching("not finished", { outcomes.isNotEmpty() }, 20)
@@ -170,7 +177,6 @@ class ImportFlowTest : BasePlatformTestCase() {
 
     fun testFailingPublishAfterCommitStillFinishes() {
         val failing = ImportFlow(project, importer = { NoteImporter(db) }, askApproval = { _, _, _ -> true }, publish = { error("publish failed") })
-        // 테스트에서는 작업이 동기로 돌아 실패가 호출한 쪽으로 그대로 올라온다
         try {
             failing.start(listOf(ImportSource("d.json") { doc("""{"kind":"FREE","title":"a"}""") })) { outcomes += it }
             PlatformTestUtil.waitWithEventsDispatching("not finished", { outcomes.isNotEmpty() }, 20)

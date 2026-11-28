@@ -54,7 +54,6 @@ class InboxTest {
         assertEquals(listOf("real.json"), inbox.scan().map { it.path.fileName.toString() })
     }
 
-
     private fun names(dir: Path) = Files.list(dir).use { s -> s.map { it.fileName.toString() }.sorted().toList() }
 
     @Test fun claimMovesTheFileOutOfTheInboxAndOnlyOnce() {
@@ -77,6 +76,19 @@ class InboxTest {
         inbox.archive(claimed)
 
         assertEquals(listOf(name), names(inbox.dir.resolve(Inbox.DONE)))
+    }
+
+    @Test fun collidingNamesAtTheLengthLimitStillMove() {
+        val name = "n".repeat(250) + ".json"
+        put(name, "first")
+        inbox.archive(inbox.claim(inbox.scan().single())!!)
+        put(name, "second")
+
+        val moved = inbox.archive(inbox.claim(inbox.scan().single())!!)
+
+        assertEquals("second", Files.readString(moved))
+        assertEquals(2, names(inbox.dir.resolve(Inbox.DONE)).size)
+        assertEquals(emptyList<String>(), names(inbox.dir.resolve(Inbox.PROCESSING)))
     }
 
     @Test fun archiveAndReleaseNeverOverwrite() {
