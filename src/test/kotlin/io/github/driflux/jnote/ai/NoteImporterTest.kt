@@ -550,7 +550,6 @@ class NoteImporterTest {
         }
     }
 
-    // Database로 열면 WAL로 바뀌어 다음 가져오기가 백업을 덮어쓰지 않으므로 읽기 전용으로 연다
     private fun backupUids(backup: Path): List<String> {
         val config = org.sqlite.SQLiteConfig().apply { setReadOnly(true) }
         return org.sqlite.JDBC().connect("jdbc:sqlite:$backup", config.toProperties())!!.use { c ->

@@ -43,7 +43,6 @@ internal const val BACKUP_SUFFIX = ".pre-import.bak"
 internal fun backupName(dbFileName: String): String =
     if (dbFileName.endsWith(".db")) dbFileName.removeSuffix(".db") + BACKUP_SUFFIX else "$dbFileName.nodb$BACKUP_SUFFIX"
 
-// 백업의 application_id에는 표식과, 표식을 쓴 뒤의 변경 카운터를 함께 담는다. 그 뒤로 누가 한 번이라도 쓰거나 WAL로 열었으면 맞지 않는다
 internal fun isReplaceableBackup(file: Path): Boolean {
     if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) return false
     val header = sqliteHeader(file) ?: return false
@@ -65,7 +64,6 @@ private const val ROLLBACK_JOURNAL: Byte = 1
 private const val CHANGE_COUNTER_OFFSET = 24
 private const val APPLICATION_ID_OFFSET = 68
 
-// "JN"
 private const val BACKUP_MARKER = 0x4A4E
 
 class BackupInTheWayException(val path: Path) : IOException("$path is not a JNote import backup")
@@ -154,7 +152,6 @@ class NoteImporter(
                     s.execute()
                 }
             }
-            // 표식을 쓰는 쓰기 한 번이 변경 카운터를 1 올린다
             val marker = backupMarker(sqliteHeader(partial)!!.getInt(CHANGE_COUNTER_OFFSET) + 1)
             JDBC().connect("jdbc:sqlite:$partial", Properties())!!.use { w ->
                 w.createStatement().use { it.execute("PRAGMA application_id = $marker") }
@@ -167,9 +164,7 @@ class NoteImporter(
         }
     }
 
-    // 이전 백업만 지우고, 그사이 누가 그 경로에 파일을 만들었으면 덮어쓰지 않고 멈춘다
     private fun publish(partial: Path, backup: Path) {
-        // 남은 -journal이 있으면 SQLite가 새 백업을 열 때 그 저널로 되돌리려 할 수 있고, 쓰는 중인 DB일 수도 있다
         val journal = backup.resolveSibling(backup.fileName.toString() + "-journal")
         if (Files.exists(journal, LinkOption.NOFOLLOW_LINKS)) throw BackupJournalInTheWayException(journal)
         if (Files.exists(backup, LinkOption.NOFOLLOW_LINKS)) {
