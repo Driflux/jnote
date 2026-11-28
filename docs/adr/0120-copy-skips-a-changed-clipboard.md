@@ -3,13 +3,13 @@
 - Status: Proposed
 - Date: 2026-11-27
 - Issue: #120
-- PR: linked from issue #120
+- PR: #139
 
 ## Context
 "Copy as Markdown/JSON" reads the selected notes from the database and formats them off the EDT, then writes the clipboard (ADR 0019). The only guard was the shared `copyGeneration` ticket, which drops a result when a newer JNote copy started. If the user copied something else in the IDE while the read was still running, the late JNote result overwrote it.
 
 ## Decision
-- Each `JNotePanel` counts clipboard changes with `CopyPasteManager.addContentChangedListener`, registered with the panel as its disposable.
+- Each `JNotePanel` counts clipboard changes with `CopyPasteManager.addContentChangedListener`, registered with the panel as its disposable. The count exists only to tell whether the clipboard changed after a copy was requested.
 - `copyToClipboard` remembers the count when the copy is requested and writes only if it is unchanged when the result arrives on the EDT. A failed copy still reports its error while its panel is open and no newer JNote copy started.
 - A copy that finishes after its panel was closed does not write, because the panel no longer watches the clipboard.
 - The `copyGeneration` ticket stays. Without it, an older copy that finishes first would write, and the newer copy would then see a changed count and skip, leaving the older text.
