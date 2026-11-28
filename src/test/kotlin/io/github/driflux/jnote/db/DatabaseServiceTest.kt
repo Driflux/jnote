@@ -1,5 +1,6 @@
 package io.github.driflux.jnote.db
 
+import com.intellij.testFramework.LoggedErrorProcessor
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import java.nio.file.Files
@@ -7,6 +8,7 @@ import java.nio.file.Path
 import java.nio.file.Paths
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -225,6 +227,33 @@ class DatabaseServiceTest : BasePlatformTestCase() {
     }
 
     private fun closeInterrupted() = DatabaseService.closeAndLog({ throw InterruptedException() }) { _, _ -> }
+
+    fun testDisposeLogsACloseThatTimesOutInsteadOfLosingIt() {
+        val service = DatabaseService()
+        service.closeTimeoutMillis = 100
+        service.switchTo(dir.resolve("busy.db"))
+        val database = service.database
+        val gate = CountDownLatch(1)
+        database.submit { gate.await() }
+        PlatformTestUtil.waitWithEventsDispatching("database did not open", { database.isOpen }, 10)
+        val warnings = CopyOnWriteArrayList<Throwable?>()
+        val collect = object : LoggedErrorProcessor() {
+            override fun processWarn(category: String, message: String, t: Throwable?): Boolean {
+                if (message != "Closing the JNote database failed") return super.processWarn(category, message, t)
+                warnings += t
+                return false
+            }
+        }
+        try {
+            LoggedErrorProcessor.executeWith<RuntimeException>(collect) {
+                service.dispose()
+                PlatformTestUtil.waitWithEventsDispatching("close failure was not logged", { warnings.isNotEmpty() }, 10)
+            }
+        } finally {
+            gate.countDown()
+        }
+        assertTrue(warnings.toString(), warnings.single() is java.util.concurrent.TimeoutException)
+    }
 
     fun testDisposeDoesNotWaitForABusyDatabaseAndClosesItLater() {
         val service = DatabaseService()

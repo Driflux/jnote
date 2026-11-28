@@ -115,6 +115,6 @@ class Database internal constructor(
         const val THREAD_NAME = "JNote-DB"
         const val BUSY_TIMEOUT_MS = 5000
         private const val WAL_RETRY_MS = 10L
-        private const val CLOSE_TIMEOUT_MS = 10_000L
+        internal const val CLOSE_TIMEOUT_MS = 10_000L
     }
 }
