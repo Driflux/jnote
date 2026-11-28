@@ -113,6 +113,19 @@ class ImportFlowTest : BasePlatformTestCase() {
         assertEquals(listOf(ImportResult(0, 0, 1)), applied)
     }
 
+    fun testAnUpdateOfANoteEditedSinceTheFileWasWrittenIsSkippedAndReported() {
+        val note = repo.create(NewNote.free("kept")).get()
+
+        run(flow { true }, doc("""{"uid":"${note.uid}","kind":"FREE","title":"stale","base_updated_at":${note.updatedAt - 1}}"""))
+
+        assertTrue(asked.isEmpty())
+        assertEquals(listOf("kept"), titles())
+        val shown = notifications.single()
+        assertEquals(NotificationType.WARNING, shown.type)
+        assertEquals(JNoteBundle.message("notification.import.nothing.title"), shown.title)
+        assertTrue(shown.content, shown.content.contains(JNoteBundle.message("import.problem.conflict.changed", note.uid, "stale")))
+    }
+
     fun testRejectedDocumentIsAnErrorWithoutPreview() {
         run(flow { true }, "not json")
 

@@ -109,9 +109,16 @@ class NoteFormatCodecTest {
 
     @Test fun explicitNullMeansAbsent() {
         val note = decoded(
-            document("""{"uid":null,"kind":"FREE","title":"t","body":null,"tags":null,"anchor":null,"ai_source":null}"""),
+            document("""{"uid":null,"kind":"FREE","title":"t","body":null,"tags":null,"anchor":null,"ai_source":null,"base_updated_at":null}"""),
         ).notes.single()
         assertEquals(FormatNote(uid = null, title = "t"), note)
+    }
+
+    @Test fun baseUpdatedAtIsReadAsEpochMillisAndNeverExported() {
+        val note = decoded(document("""{"uid":"u","kind":"FREE","title":"t","base_updated_at":1795254161000}""")).notes.single()
+
+        assertEquals(FormatNote(uid = "u", title = "t", baseUpdatedAt = 1_795_254_161_000), note)
+        assertFalse(encode(note).contains("base_updated_at"))
     }
 
     @Test fun tagsAreTrimmedAndDeduplicated() {
@@ -142,6 +149,10 @@ class NoteFormatCodecTest {
             """{"uid":"","kind":"FREE","title":"t"}""" to SkippedItem(0, "", "uid", FieldProblem.INVALID),
             """{"uid":5,"kind":"FREE","title":"t"}""" to SkippedItem(0, null, "uid", FieldProblem.WRONG_TYPE),
             """{"kind":"FREE","title":"t","tags":"a"}""" to SkippedItem(0, null, "tags", FieldProblem.WRONG_TYPE),
+            """{"uid":"u","kind":"FREE","title":"t","base_updated_at":"5"}""" to SkippedItem(0, "u", "base_updated_at", FieldProblem.WRONG_TYPE),
+            """{"uid":"u","kind":"FREE","title":"t","base_updated_at":5.0}""" to SkippedItem(0, "u", "base_updated_at", FieldProblem.WRONG_TYPE),
+            """{"uid":"u","kind":"FREE","title":"t","base_updated_at":-1}""" to SkippedItem(0, "u", "base_updated_at", FieldProblem.INVALID),
+            """{"kind":"FREE","title":"t","base_updated_at":5}""" to SkippedItem(0, null, "base_updated_at", FieldProblem.INVALID),
             """{"kind":"FREE","title":"t","tags":["a,b"]}""" to SkippedItem(0, null, "tags", FieldProblem.INVALID),
             """{"kind":"FREE","title":"t","tags":[" "]}""" to SkippedItem(0, null, "tags", FieldProblem.INVALID),
             """{"kind":"FREE","title":"t","anchor":{}}""" to SkippedItem(0, null, "anchor", FieldProblem.INVALID),

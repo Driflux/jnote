@@ -6,7 +6,7 @@ internal object ImportMessages {
     private const val MAX_PROBLEMS = 10
 
     fun summary(plan: ImportPlan, skipped: Int): String =
-        JNoteBundle.message("dialog.importPreview.summary", plan.creates.size, plan.updates.size, plan.unchanged.size, skipped)
+        JNoteBundle.message("dialog.importPreview.summary", plan.creates.size, plan.updates.size, plan.unchanged.size, skipped + plan.conflicts.size)
 
     fun rows(plan: ImportPlan): List<String> =
         plan.creates.map { JNoteBundle.message("dialog.importPreview.row.new", it.note.title) } +
@@ -18,6 +18,10 @@ internal object ImportMessages {
                     else -> "dialog.importPreview.row.updated"
                 }
                 JNoteBundle.message(key, update.note.title)
+            } +
+            plan.conflicts.map { conflict ->
+                val key = if (conflict.current == null) "dialog.importPreview.row.conflict.deleted" else "dialog.importPreview.row.conflict.changed"
+                JNoteBundle.message(key, conflict.note.title)
             }
 
     fun describe(problem: ImportProblem): String = when (problem) {
@@ -36,11 +40,17 @@ internal object ImportMessages {
         is ImportProblem.RepeatedUid -> JNoteBundle.message("import.problem.repeatedUid", problem.uid)
     }
 
-    fun problemList(problems: List<ImportProblem>): String {
-        if (problems.isEmpty()) return ""
-        val shown = problems.take(MAX_PROBLEMS).map { escape(describe(it)) }
-        val more = problems.size - shown.size
-        val lines = listOf(JNoteBundle.message("notification.import.skipped", problems.size)) + shown +
+    fun describe(conflict: PlannedItem.Conflict): String {
+        val key = if (conflict.current == null) "import.problem.conflict.deleted" else "import.problem.conflict.changed"
+        return JNoteBundle.message(key, conflict.note.uid!!, conflict.note.title)
+    }
+
+    fun problemList(problems: List<ImportProblem>, conflicts: List<PlannedItem.Conflict> = emptyList()): String {
+        val all = problems.map(::describe) + conflicts.map(::describe)
+        if (all.isEmpty()) return ""
+        val shown = all.take(MAX_PROBLEMS).map(::escape)
+        val more = all.size - shown.size
+        val lines = listOf(JNoteBundle.message("notification.import.skipped", all.size)) + shown +
             (if (more > 0) listOf(JNoteBundle.message("notification.import.skipped.more", more)) else emptyList())
         return lines.joinToString("<br>")
     }

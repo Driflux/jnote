@@ -85,8 +85,8 @@ class ImportFlow(
                 planned.creates.isEmpty() && planned.updates.isEmpty() -> {
                     notify(
                         "notification.import.nothing.title",
-                        join(JNoteBundle.message("notification.import.nothing.content"), ImportMessages.problemList(problems)),
-                        if (problems.isEmpty()) NotificationType.INFORMATION else NotificationType.WARNING,
+                        join(JNoteBundle.message("notification.import.nothing.content"), ImportMessages.problemList(problems, planned.conflicts)),
+                        if (problems.isEmpty() && planned.conflicts.isEmpty()) NotificationType.INFORMATION else NotificationType.WARNING,
                     )
                     finish(ImportOutcome.Finished(ImportResult(0, 0, planned.unchanged.size), ready.decodedSources))
                 }
@@ -143,12 +143,12 @@ class ImportFlow(
                     val problems = problems(prepared, plan)
                     val content = join(
                         JNoteBundle.message("notification.import.done.content", done.created, done.updated, done.unchanged),
-                        ImportMessages.problemList(problems),
+                        ImportMessages.problemList(problems, plan.conflicts),
                     )
                     notify(
                         "notification.import.done.title",
                         content,
-                        if (problems.isEmpty()) NotificationType.INFORMATION else NotificationType.WARNING,
+                        if (problems.isEmpty() && plan.conflicts.isEmpty()) NotificationType.INFORMATION else NotificationType.WARNING,
                     )
                 }
             } finally {

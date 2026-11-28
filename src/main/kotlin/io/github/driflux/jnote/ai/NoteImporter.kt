@@ -28,12 +28,16 @@ sealed interface PlannedItem {
     data class Update(override val note: FormatNote, val existing: Note, val emptiedBody: Boolean, val emptiedTags: Boolean) : PlannedItem
 
     data class Unchanged(override val note: FormatNote, val existing: Note) : PlannedItem
+
+    /** base_updated_at가 저장된 노트와 다르다. current가 null이면 노트가 지워진 것이다. 쓰지 않는다. */
+    data class Conflict(override val note: FormatNote, val current: Note?) : PlannedItem
 }
 
 data class ImportPlan(val items: List<PlannedItem>, val skippedDuplicates: List<FormatNote> = emptyList()) {
     val creates: List<PlannedItem.Create> get() = items.filterIsInstance<PlannedItem.Create>()
     val updates: List<PlannedItem.Update> get() = items.filterIsInstance<PlannedItem.Update>()
     val unchanged: List<PlannedItem.Unchanged> get() = items.filterIsInstance<PlannedItem.Unchanged>()
+    val conflicts: List<PlannedItem.Conflict> get() = items.filterIsInstance<PlannedItem.Conflict>()
 }
 
 data class ImportResult(val created: Int, val updated: Int, val unchanged: Int)
@@ -98,6 +102,7 @@ class NoteImporter(
                 checkCanceled()
                 val item = classify(c, planned.note)
                 if (item is PlannedItem.Update && (planned is PlannedItem.Unchanged || item.emptiesMoreThan(planned))) throw PlanOutdatedException()
+                if ((item is PlannedItem.Conflict) != (planned is PlannedItem.Conflict)) throw PlanOutdatedException()
                 item
             }
             backup(c, checkCanceled)
@@ -117,6 +122,7 @@ class NoteImporter(
                         updated++
                     }
                     is PlannedItem.Unchanged -> unchanged++
+                    is PlannedItem.Conflict -> Unit
                 }
             }
             checkCanceled()
@@ -184,7 +190,9 @@ class NoteImporter(
     }
 
     private fun classify(c: Connection, note: FormatNote): PlannedItem {
-        val existing = note.uid?.let { findByUid(c, it) } ?: return PlannedItem.Create(note)
+        val found = note.uid?.let { findByUid(c, it) }
+        if (note.baseUpdatedAt != null && found?.updatedAt != note.baseUpdatedAt) return PlannedItem.Conflict(note, found)
+        val existing = found ?: return PlannedItem.Create(note)
         val existingTags = tagNames(c, existing.id)
         if (sameContent(existing, existingTags, note)) return PlannedItem.Unchanged(note, existing)
         return PlannedItem.Update(
