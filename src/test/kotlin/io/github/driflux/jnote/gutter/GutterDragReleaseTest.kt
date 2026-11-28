@@ -23,7 +23,6 @@ import java.nio.file.Files
 import java.nio.file.Path
 import javax.swing.Icon
 
-// 실제 거터에 마우스 이벤트를 보내 플랫폼의 release 처리(아이콘 클릭 액션 실행)까지 함께 돌린다.
 class GutterDragReleaseTest : BasePlatformTestCase() {
     private val created = mutableListOf<VirtualFile>()
     private val added = mutableListOf<AnchorDraft>()
@@ -64,13 +63,12 @@ class GutterDragReleaseTest : BasePlatformTestCase() {
     }
 
     private fun icon(editor: EditorEx, line: Int, name: String, alignment: GutterIconRenderer.Alignment = GutterIconRenderer.Alignment.LEFT): GutterIconRenderer {
-        // 인덱싱 중에도 거터가 아이콘을 건너뛰지 않도록 DumbAware로 만든다.
         val renderer = object : GutterIconRenderer(), DumbAware {
             override fun getIcon(): Icon = AllIcons.Actions.Execute
 
             override fun getAlignment(): Alignment = alignment
 
-            override fun getClickAction(): AnAction = object : AnAction() {
+            override fun getClickAction(): AnAction = object : AnAction(), DumbAware {
                 override fun actionPerformed(e: AnActionEvent) {
                     ran += name
                 }

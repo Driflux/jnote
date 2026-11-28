@@ -54,8 +54,6 @@ internal class GutterAddNoteListener(
     private var highlighter: RangeHighlighter? = null
     private var selecting = false
 
-    // 드래그 동안만 등록된다. EditorImpl은 이 리스너가 소비한 release를 거터에 넘기지 않으므로(ADR 0115),
-    // "+" 밖에서 놓으면 그 자리 아이콘의 클릭 액션이 돌지 않고, "+" 위에서 놓으면 "+"의 클릭 액션이 그대로 돈다.
     private val releaseGuard = object : EditorMouseListener {
         override fun mouseReleased(event: EditorMouseEvent) {
             val e = event.mouseEvent
@@ -85,7 +83,6 @@ internal class GutterAddNoteListener(
 
     override fun mousePressed(e: MouseEvent) {
         if (e.button != MouseEvent.BUTTON1 || editor.isDisposed) return
-        // 왼쪽 버튼을 누른 채로는 왼쪽 press가 다시 올 수 없으므로, 남은 드래그는 release를 잃은 것이다(ADR 0115).
         drag.cancel()
         selecting = false
         if (e.isPopupTrigger || !geometry.onAddIcon(e)) return
@@ -96,7 +93,6 @@ internal class GutterAddNoteListener(
 
     override fun mouseDragged(e: MouseEvent) {
         if (editor.isDisposed) return
-        // 왼쪽 release를 잃은 뒤 다른 버튼만 누른 드래그가 이전 시작 줄로 선택을 바꾸지 않게 한다(ADR 0115).
         if (!drag.active || (e.modifiersEx and InputEvent.BUTTON1_DOWN_MASK) == 0) return
         val range = drag.drag(clamp(geometry.lineAt(e)))
         if (range == null) {
