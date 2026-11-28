@@ -5,7 +5,6 @@ import io.github.driflux.jnote.model.Tag
 
 data class SearchMatch(val query: String, val ids: Set<Long>)
 
-/** "현재 파일" 필터가 보는 활성 편집기. 편집기가 없는 것과 프로젝트 밖 파일은 안내가 달라서 나눈다. */
 sealed interface CurrentFile {
     data object None : CurrentFile
     data object OutsideProject : CurrentFile
@@ -39,7 +38,7 @@ data class ToolWindowState(
         }
 
     private fun inCurrentFile(row: NoteRow): Boolean =
-        !currentFileOnly || (row.summary.kind == NoteKind.CODE && row.projectName == null && row.summary.relPath == (currentFile as? CurrentFile.InProject)?.relPath)
+        !currentFileOnly || (row.summary.kind == NoteKind.CODE && row.projectName == null && row.summary.relPath != null && row.summary.relPath == (currentFile as? CurrentFile.InProject)?.relPath)
 
     val aiFilterEmptiedTheList: Boolean get() = aiOnly && showEmptyState && copy(aiOnly = false).visibleNotes.isNotEmpty()
 

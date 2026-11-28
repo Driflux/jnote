@@ -182,6 +182,19 @@ class ToolWindowStateTest {
     }
 
     @Test
+    fun aCodeNoteWithoutAPathIsNeverInTheCurrentFile() {
+        val noPath = NoteRows.of(
+            NoteSummary(20, "u20", NoteKind.CODE, "p", null, null, 1, 1, NoteStatus.OK, "t20", null, 1),
+            "p",
+            "free",
+        )
+        listOf(CurrentFile.None, CurrentFile.OutsideProject).forEach {
+            val state = ToolWindowState(notes = listOf(noPath), currentFileOnly = true, currentFile = it)
+            assertTrue(it.toString(), state.visibleNotes.isEmpty())
+        }
+    }
+
+    @Test
     fun currentFileCombinesWithTheKindFilter() {
         val state = ToolWindowState(notes = listOf(codeIn(10, "p", "src/A.kt")), filter = NoteFilter.FREE, currentFileOnly = true, currentFile = CurrentFile.InProject("src/A.kt"))
         assertTrue(state.visibleNotes.isEmpty())
