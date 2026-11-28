@@ -72,7 +72,6 @@ class ImportFlowTest : BasePlatformTestCase() {
         PlatformTestUtil.waitWithEventsDispatching("no notification", { notifications.isNotEmpty() }, 20)
     }
 
-    // 문서 단계 검사를 건너뛰어 반복 uid가 엔진까지 가게 한다
     private val passThrough = { sources: List<ImportSource>, _: () -> Unit ->
         PreparedImport(sources.flatMap { (NoteFormatCodec.decode(it.read()) as DecodeResult.Decoded).notes }, emptyList(), sources.indices.toSet())
     }

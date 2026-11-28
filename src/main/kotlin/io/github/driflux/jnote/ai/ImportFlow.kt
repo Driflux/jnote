@@ -162,7 +162,6 @@ class ImportFlow(
         }
     }
 
-    // 엔진이 건너뛴 반복 uid도 문서 단계 문제와 함께 알린다. 이 흐름을 거치는 한 조용히 빠지는 노트가 없다
     private fun problems(prepared: PreparedImport, plan: ImportPlan): List<ImportProblem> =
         prepared.problems + plan.skippedDuplicates.mapNotNull { it.uid }.distinct().map { ImportProblem.RepeatedUid(it) }
 
