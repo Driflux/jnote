@@ -33,6 +33,7 @@ internal object ImportMessages {
             }
         }
         is ImportProblem.DuplicateAcrossDocuments -> JNoteBundle.message("import.problem.sharedUid", problem.uid, problem.document)
+        is ImportProblem.RepeatedUid -> JNoteBundle.message("import.problem.repeatedUid", problem.uid)
     }
 
     fun problemList(problems: List<ImportProblem>): String {

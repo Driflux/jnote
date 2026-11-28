@@ -5,13 +5,13 @@ import com.intellij.openapi.progress.ProcessCanceledException
 class ImportSource(val name: String, val read: () -> String)
 
 sealed interface ImportProblem {
-    val document: String
+    data class Unreadable(val document: String, val reason: String) : ImportProblem
+    data class Rejected(val document: String, val error: DocumentError) : ImportProblem
+    data class Skipped(val document: String, val item: SkippedItem) : ImportProblem
 
-    data class Unreadable(override val document: String, val reason: String) : ImportProblem
-    data class Rejected(override val document: String, val error: DocumentError) : ImportProblem
-    data class Skipped(override val document: String, val item: SkippedItem) : ImportProblem
+    data class DuplicateAcrossDocuments(val document: String, val uid: String) : ImportProblem
 
-    data class DuplicateAcrossDocuments(override val document: String, val uid: String) : ImportProblem
+    data class RepeatedUid(val uid: String) : ImportProblem
 }
 
 data class PreparedImport(val notes: List<FormatNote>, val problems: List<ImportProblem>, val decodedSources: Set<Int> = emptySet())
