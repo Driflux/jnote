@@ -150,6 +150,8 @@ internal class GutterNoteService(private val project: Project) : Disposable, Pre
             if (same) return now.database
             cache.clear()
             positions.clear()
+            // 새 DB 의 첫 결과가 비어 있으면 재시작이 없어 옛 바를 지울 패스가 오지 않는다
+            bars.forgetAll()
             failureReported.set(false)
             return now.database
         }
