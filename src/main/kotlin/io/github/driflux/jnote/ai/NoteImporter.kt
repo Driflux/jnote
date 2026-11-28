@@ -29,7 +29,6 @@ sealed interface PlannedItem {
 
     data class Unchanged(override val note: FormatNote, val existing: Note) : PlannedItem
 
-    /** base_updated_at가 저장된 노트의 updated_at과 다르거나(current) 그 uid의 노트가 없다(current == null). 쓰지 않는다. */
     data class Conflict(override val note: FormatNote, val current: Note?) : PlannedItem {
         init {
             requireNotNull(note.baseUpdatedAt) { "a conflict needs base_updated_at" }

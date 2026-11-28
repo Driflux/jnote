@@ -46,11 +46,11 @@ internal object ImportMessages {
     }
 
     fun problemList(problems: List<ImportProblem>, conflicts: List<PlannedItem.Conflict> = emptyList()): String {
-        val all = problems.map(::describe) + conflicts.map(::describe)
-        if (all.isEmpty()) return ""
-        val shown = all.take(MAX_PROBLEMS).map(::escape)
-        val more = all.size - shown.size
-        val lines = listOf(JNoteBundle.message("notification.import.skipped", all.size)) + shown +
+        val total = problems.size + conflicts.size
+        if (total == 0) return ""
+        val shown = (problems.asSequence().map(::describe) + conflicts.asSequence().map(::describe)).take(MAX_PROBLEMS).map(::escape).toList()
+        val more = total - shown.size
+        val lines = listOf(JNoteBundle.message("notification.import.skipped", total)) + shown +
             (if (more > 0) listOf(JNoteBundle.message("notification.import.skipped.more", more)) else emptyList())
         return lines.joinToString("<br>")
     }
