@@ -73,7 +73,6 @@ private const val APPLICATION_ID_OFFSET = 68
 
 private const val BACKUP_MARKER = 0x4A4E
 
-// POSIX에서는 createTempDirectory가 이미 rwx------로 만든다. ACL만 있는 파일 시스템(Windows)에서는 폴더 ACL을 물려받으므로, 안에 만들 파일까지 물려받는 소유자 항목 하나만 남긴다
 internal fun restrictToOwner(folder: AclFileAttributeView?) {
     val view = folder ?: return
     view.acl = listOf(
@@ -162,7 +161,6 @@ class NoteImporter(
         val work = Files.createTempDirectory(source.toAbsolutePath().parent, "jnote-pre-import-")
         var partial: Path? = null
         try {
-            // 폴더를 먼저 소유자 전용으로 바꾼 뒤 그 안에 파일을 만든다. 파일은 처음부터 소유자 항목만 물려받아, 상속받은 읽기 권한으로 핸들을 열 틈이 없다
             restrictToOwner(Files.getFileAttributeView(work, AclFileAttributeView::class.java))
             val file = Files.createTempFile(work, "backup-", ".tmp").also { partial = it }
             val config = SQLiteConfig().apply {
@@ -176,7 +174,6 @@ class NoteImporter(
                     s.execute()
                 }
             }
-            // 표식을 쓰는 쓰기 한 번이 변경 카운터를 1 올린다
             val marker = backupMarker(sqliteHeader(file)!!.getInt(CHANGE_COUNTER_OFFSET) + 1)
             JDBC().connect("jdbc:sqlite:$file", Properties())!!.use { w ->
                 w.createStatement().use { it.execute("PRAGMA application_id = $marker") }
@@ -189,7 +186,6 @@ class NoteImporter(
         }
     }
 
-    // 만든 것만 지운다. 폴더에 다른 항목이 남았으면 링크를 따라 지우지 않도록 그대로 두고 기록만 한다
     private fun removeWork(work: Path, partial: Path?) {
         val created = listOfNotNull(partial, partial?.resolveSibling(partial.fileName.toString() + "-journal"), work)
         for (path in created) {

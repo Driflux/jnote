@@ -420,7 +420,6 @@ class NoteImporterTest {
         assertEquals(setOf(AclEntryFlag.FILE_INHERIT, AclEntryFlag.DIRECTORY_INHERIT), only.flags())
     }
 
-    // Windows에서만 돈다. macOS와 Linux 기본 파일 시스템에는 ACL 뷰가 없다
     @Test fun backupInAFolderThatSharesReadAccessIsReadableOnlyByTheOwner() {
         assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("acl"))
         val everyone = try {
@@ -447,7 +446,6 @@ class NoteImporterTest {
 
     @Test fun cleanupRemovesOnlyWhatTheBackupCreated() {
         val outside = Files.createDirectories(dir.resolve("outside")).resolve("keep.txt").also { Files.writeString(it, "keep") }
-        // Windows에서는 링크를 만들 권한이 없을 수 있다
         val probe = try {
             Files.createSymbolicLink(dir.resolve("probe"), outside.parent)
         } catch (e: UnsupportedOperationException) {
