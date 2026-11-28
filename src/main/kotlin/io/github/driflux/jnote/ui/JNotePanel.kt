@@ -288,10 +288,6 @@ class JNotePanel internal constructor(
         if (!disposed && FocusEntry.entered(this, oldOwner, newOwner)) reloadOnFocus()
     }
 
-    /**
-     * 활성화 알림이 AWT가 포커스를 되돌리기 전에 올 수 있다. 그때는 포커스 소유자가 null이라, 창이 포커스를 돌려줄 컴포넌트로 판단한다.
-     * 창이 이미 focused로 바뀐 뒤면 그 값도 null이라, 앱 전환으로는 지워지지 않는 영구 포커스 소유자로 판단한다.
-     */
     internal fun onApplicationActivated(
         frame: Component?,
         focusOwner: Component? = KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner,
