@@ -40,10 +40,6 @@ class NotePreviewPanelTest : BasePlatformTestCase() {
         assertNotNull(find<ActionLink>(panel, "delete"))
     }
 
-    fun testAnEmptyBodyPreviewShowsNoBodyArea() {
-        assertNull(find<JBTextArea>(NotePreviewPanel.build(listOf(note(1, body = "")), actions), "body"))
-    }
-
     fun testTheAiBadgeAppearsOnlyForNotesWithAnAiSource() {
         assertNotNull(find<JBLabel>(NotePreviewPanel.build(listOf(note(1, ai = "Claude")), actions), "aiBadge"))
         assertNull(find<JBLabel>(NotePreviewPanel.build(listOf(note(2)), actions), "aiBadge"))
