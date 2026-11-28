@@ -57,7 +57,7 @@ object DbPathSwitcher {
     private fun <T> onDatabaseThread(database: Database?, block: () -> T): T {
         if (database == null) return block()
         try {
-            return database.submit { block() }.get()
+            return database.runInOrder(block).get()
         } catch (e: ExecutionException) {
             throw e.cause ?: e
         }

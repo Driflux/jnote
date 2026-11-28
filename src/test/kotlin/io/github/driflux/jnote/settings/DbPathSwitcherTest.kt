@@ -12,7 +12,6 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.TimeoutException
 
 class DbPathSwitcherTest : BasePlatformTestCase() {
     private lateinit var dir: Path
@@ -165,11 +164,9 @@ class DbPathSwitcherTest : BasePlatformTestCase() {
         val exporter = NoteExporter(service.database) {
             val active = service.currentPath()
             switching = CompletableFuture.runAsync { run(DbPathChange.Plan.SwitchToExisting(other)) }
-            // 내보내기의 확인과 이동 사이에 전환이 끝날 기회를 준다. 전환이 DB 스레드를 기다리면 여기서 끝나지 않는다
-            try {
-                switching!!.get(1, TimeUnit.SECONDS)
-            } catch (_: TimeoutException) {
-            }
+            // 내보내기의 확인과 이동 사이에 전환이 경로를 바꿀 기회를 준다. 전환이 DB 스레드를 기다리면 경로는 그대로다
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+            while (service.currentPath() == active && System.nanoTime() < deadline) Thread.sleep(10)
             active
         }
 
@@ -180,6 +177,18 @@ class DbPathSwitcherTest : BasePlatformTestCase() {
         assertEquals(current, service.currentPath())
         assertEquals(current.toString(), settings.state.dbPath)
         assertTrue(Files.readString(other).trimStart().startsWith("{"))
+    }
+
+    fun testSwitchToExistingWorksWhenTheCurrentDatabaseCannotBeOpened() {
+        Files.writeString(current, "not a database")
+        org.junit.Assert.assertThrows(ExecutionException::class.java) { service.database.submit { }.get(20, TimeUnit.SECONDS) }
+        val other = dir.resolve("other.db")
+        Database(other).use { it.submitAndWait { } }
+
+        run(DbPathChange.Plan.SwitchToExisting(other))
+
+        assertEquals(other, service.currentPath())
+        assertEquals(other.toString(), settings.state.dbPath)
     }
 
     fun testExistingFileThatCannotBeOpenedAtSwitchTimeIsReportedAndNothingChanges() {

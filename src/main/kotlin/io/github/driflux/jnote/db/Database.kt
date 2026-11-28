@@ -41,9 +41,12 @@ class Database internal constructor(
     internal var isOpen: Boolean = false
         private set
 
-    fun <T> submit(block: (Connection) -> T): CompletableFuture<T> =
+    fun <T> submit(block: (Connection) -> T): CompletableFuture<T> = runInOrder { block(connectionOrOpen()) }
+
+    /** 연결을 열지 않고 이 DB의 작업 순서에 끼워 실행한다. 파일을 열 수 없는 DB에서도 순서만 맞출 수 있다. */
+    internal fun <T> runInOrder(block: () -> T): CompletableFuture<T> =
         try {
-            CompletableFuture.supplyAsync({ block(connectionOrOpen()) }, executor)
+            CompletableFuture.supplyAsync(block, executor)
         } catch (e: RejectedExecutionException) {
             CompletableFuture.failedFuture(closedError())
         }
