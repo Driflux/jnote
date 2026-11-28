@@ -56,7 +56,6 @@ class JNoteConfigurableTest : BasePlatformTestCase() {
                 .mapNotNull { it.validate()?.message }
         }
         val notAbsolute = io.github.driflux.jnote.JNoteBundle.message("settings.dbPath.invalid.notAbsolute")
-        // 폴더인지는 파일 시스템을 봐야 알 수 있어 입력 중에는 가리지 않는다
         assertEquals(emptyList<String>(), errors(dir.toString()))
         assertEquals(listOf(notAbsolute, notAbsolute), errors("relative/jnote.db"))
         assertEquals(listOf(notAbsolute, notAbsolute), errors("/tmp/a\u0000b.db"))
@@ -89,7 +88,6 @@ class JNoteConfigurableTest : BasePlatformTestCase() {
         field.text = next.toString()
         assertTrue(configurable.isModified)
         configurable.apply()
-        // 복사와 전환은 백그라운드 작업이라 끝날 때까지 이벤트를 처리하며 기다린다
         PlatformTestUtil.waitWithEventsDispatching(
             "DB path was not switched",
             { DbPathSettings.getInstance().state.dbPath == next.toString() },

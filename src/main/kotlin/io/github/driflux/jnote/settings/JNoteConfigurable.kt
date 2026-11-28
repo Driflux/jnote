@@ -32,7 +32,6 @@ class JNoteConfigurable : BoundConfigurable(JNoteBundle.message("settings.displa
                 )
                 .validationOnInput { field -> invalidMessage(field.text)?.let { error(it) } }
                 .validationOnApply { field -> invalidMessage(field.text)?.let { error(it) } }
-            // 설정 서비스는 처음 만들어질 때 jnote.xml을 읽으므로 백그라운드에서 먼저 만들고, 그 전에는 필드를 잠가 둔다
             CompletableFuture.runAsync(loadSettings, AppExecutorUtil.getAppExecutorService())
                 .thenRunAsync({
                     if (current != generation) return@thenRunAsync
@@ -50,7 +49,6 @@ class JNoteConfigurable : BoundConfigurable(JNoteBundle.message("settings.displa
 
     private fun invalidMessage(text: String): String? = invalidReason(text)?.let { JNoteBundle.message(it.messageKey) }
 
-    // 검사기는 EDT에서 돌므로 파일 시스템을 보지 않고 형태만 본다. 폴더인지, 쓸 수 있는지는 Apply 뒤 백그라운드에서 가린다
     private fun invalidReason(text: String): DbPathChange.Reason? {
         val requested = try {
             DatabasePaths.resolve(text)
