@@ -33,7 +33,8 @@ data class ImportPlan(val items: List<PlannedItem>, val skippedDuplicates: List<
 
 data class ImportResult(val created: Int, val updated: Int, val unchanged: Int)
 
-internal fun backupName(dbFileName: String): String = dbFileName.removeSuffix(".db") + ".pre-import.bak"
+internal fun backupName(dbFileName: String): String =
+    if (dbFileName.endsWith(".db")) dbFileName.removeSuffix(".db") + ".pre-import.bak" else "$dbFileName.nodb.pre-import.bak"
 
 class PlanOutdatedException : IllegalStateException("notes changed since the preview; review the import again")
 
@@ -59,23 +60,26 @@ class NoteImporter(
         checkCanceled()
         c.createStatement().use { it.execute("BEGIN IMMEDIATE") }
         try {
-            // 쓰기 잠금을 잡은 뒤에 백업해, 백업이 정확히 이 가져오기 직전 상태가 되게 한다. 실패하면 가져오지 않는다
+            val classified = plan.items.map { planned ->
+                checkCanceled()
+                val item = classify(c, planned.note)
+                if (item is PlannedItem.Update && (planned is PlannedItem.Unchanged || item.emptiesMoreThan(planned))) throw PlanOutdatedException()
+                item
+            }
             backup(c, checkCanceled)
             var created = 0
             var updated = 0
             var unchanged = 0
             val now = clock()
-            for (planned in plan.items) {
+            for (item in classified) {
                 checkCanceled()
-                val note = planned.note
-                when (val item = classify(c, note)) {
+                when (item) {
                     is PlannedItem.Create -> {
-                        insert(c, note, now)
+                        insert(c, item.note, now)
                         created++
                     }
                     is PlannedItem.Update -> {
-                        if (planned is PlannedItem.Unchanged || item.emptiesMoreThan(planned)) throw PlanOutdatedException()
-                        update(c, note, item.existing, now)
+                        update(c, item.note, item.existing, now)
                         updated++
                     }
                     is PlannedItem.Unchanged -> unchanged++
@@ -90,12 +94,6 @@ class NoteImporter(
         }
     }
 
-    /**
-     * DB 파일 옆에 `<파일 이름에서 .db를 뗀 것>.pre-import.bak`(기본 DB면 jnote.pre-import.bak)을 만들고 이전 것을 덮어쓴다.
-     * 이 연결이 쓰기 잠금을 쥔 채 트랜잭션 안이라 VACUUM INTO를 직접 못 하므로, 읽기 전용 연결을 하나 더 열어 복사한다.
-     * 잠금 때문에 그 사이 아무도 커밋할 수 없어 사본은 이 가져오기 직전 상태와 같다.
-     * 임시 파일은 소유자만 읽을 수 있게 만든 빈 파일을 그대로 쓰고, 다 쓴 뒤 한 번에 바꿔 끼워 실패해도 이전 백업이 남는다.
-     */
     private fun backup(c: Connection, checkCanceled: () -> Unit) {
         val file = c.createStatement().use { s ->
             s.executeQuery("PRAGMA database_list").use { rs ->
@@ -107,7 +105,6 @@ class NoteImporter(
         if (file.isNullOrEmpty()) return
         val source = Paths.get(file)
         val backup = source.resolveSibling(backupName(source.fileName.toString()))
-        // 다른 IDE가 동시에 백업해도 서로의 임시 파일을 건드리지 않도록 이름을 따로 받는다
         val partial = Files.createTempFile(source.toAbsolutePath().parent, "jnote-pre-import-", ".tmp")
         try {
             val config = SQLiteConfig().apply {

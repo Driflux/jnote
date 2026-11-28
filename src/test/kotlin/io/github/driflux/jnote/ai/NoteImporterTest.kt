@@ -12,6 +12,7 @@ import io.github.driflux.jnote.model.NoteStatus
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Assume.assumeTrue
@@ -371,8 +372,10 @@ class NoteImporterTest {
 
     @Test fun backupNamesDifferPerDatabaseFile() {
         assertEquals("jnote.pre-import.bak", backupName("jnote.db"))
-        assertEquals("work.sqlite.pre-import.bak", backupName("work.sqlite"))
+        assertEquals("work.sqlite.nodb.pre-import.bak", backupName("work.sqlite"))
         assertEquals("work.pre-import.bak", backupName("work.db"))
+        assertEquals("work.nodb.pre-import.bak", backupName("work"))
+        assertNotEquals(backupName("work"), backupName("work.db"))
     }
 
     @Test fun backupIsReadableOnlyByTheOwner() {
@@ -402,6 +405,24 @@ class NoteImporterTest {
         } finally {
             other.close()
         }
+    }
+
+    @Test fun anOutdatedPlanKeepsThePreviousBackup() {
+        val existing = notes.create(NewNote.free("plain")).get()
+        importer.importNow(listOf(FormatNote(uid = null, title = "first import"))).get()
+        val backup = dir.resolve("jnote.pre-import.bak")
+        assertEquals(listOf(existing.uid), backupUids(backup))
+        val plan = importer.plan(listOf(FormatNote(uid = existing.uid, title = "retitled"))).get()
+        notes.update(existing.copy(body = "written meanwhile")).get()
+
+        try {
+            importer.apply(plan).get()
+            fail("expected PlanOutdatedException")
+        } catch (e: ExecutionException) {
+            assertTrue(e.cause is PlanOutdatedException)
+        }
+
+        assertEquals(listOf(existing.uid), backupUids(backup))
     }
 
     @Test fun failedBackupImportsNothing() {

@@ -12,7 +12,6 @@ import io.github.driflux.jnote.JNoteBundle
 import io.github.driflux.jnote.settings.DbPathNotifier
 import java.awt.datatransfer.DataFlavor
 
-/** 클립보드 글은 메모리에서 바로 읽고, 해석부터는 [ImportFlow]가 백그라운드에서 한다. 인자는 테스트에서 흐름을 바꿔 끼우기 위한 것이다. */
 class ImportFromClipboardAction(
     private val start: (Project, List<ImportSource>) -> Unit = { project, sources -> ImportFlow(project).start(sources) },
 ) : AnAction(), DumbAware {
