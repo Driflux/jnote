@@ -1,5 +1,6 @@
 package io.github.driflux.jnote.ai
 
+import com.intellij.openapi.diagnostic.thisLogger
 import io.github.driflux.jnote.db.COLUMNS
 import io.github.driflux.jnote.db.Database
 import io.github.driflux.jnote.db.toNote
@@ -15,7 +16,13 @@ import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.Paths
+import java.nio.file.attribute.AclEntry
+import java.nio.file.attribute.AclEntryFlag
+import java.nio.file.attribute.AclEntryPermission
+import java.nio.file.attribute.AclEntryType
+import java.nio.file.attribute.AclFileAttributeView
 import java.sql.Connection
+import java.util.EnumSet
 import java.util.Properties
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -65,6 +72,19 @@ private const val CHANGE_COUNTER_OFFSET = 24
 private const val APPLICATION_ID_OFFSET = 68
 
 private const val BACKUP_MARKER = 0x4A4E
+
+// POSIX에서는 createTempDirectory가 이미 rwx------로 만든다. ACL만 있는 파일 시스템(Windows)에서는 폴더 ACL을 물려받으므로, 안에 만들 파일까지 물려받는 소유자 항목 하나만 남긴다
+internal fun restrictToOwner(folder: AclFileAttributeView?) {
+    val view = folder ?: return
+    view.acl = listOf(
+        AclEntry.newBuilder()
+            .setType(AclEntryType.ALLOW)
+            .setPrincipal(view.owner)
+            .setPermissions(EnumSet.allOf(AclEntryPermission::class.java))
+            .setFlags(AclEntryFlag.FILE_INHERIT, AclEntryFlag.DIRECTORY_INHERIT)
+            .build(),
+    )
+}
 
 class BackupInTheWayException(val path: Path) : IOException("$path is not a JNote import backup")
 
@@ -139,8 +159,12 @@ class NoteImporter(
         if (file.isNullOrEmpty()) return
         val source = Paths.get(file)
         val backup = source.resolveSibling(backupName(source.fileName.toString()))
-        val partial = Files.createTempFile(source.toAbsolutePath().parent, "jnote-pre-import-", ".tmp")
+        val work = Files.createTempDirectory(source.toAbsolutePath().parent, "jnote-pre-import-")
+        var partial: Path? = null
         try {
+            // 폴더를 먼저 소유자 전용으로 바꾼 뒤 그 안에 파일을 만든다. 파일은 처음부터 소유자 항목만 물려받아, 상속받은 읽기 권한으로 핸들을 열 틈이 없다
+            restrictToOwner(Files.getFileAttributeView(work, AclFileAttributeView::class.java))
+            val file = Files.createTempFile(work, "backup-", ".tmp").also { partial = it }
             val config = SQLiteConfig().apply {
                 setReadOnly(true)
                 setBusyTimeout(Database.BUSY_TIMEOUT_MS)
@@ -148,19 +172,32 @@ class NoteImporter(
             val reader = JDBC().connect("jdbc:sqlite:$source", config.toProperties()) ?: error("sqlite-jdbc rejected $source")
             reader.use { r ->
                 r.prepareStatement("VACUUM INTO ?").use { s ->
-                    s.setString(1, partial.toString())
+                    s.setString(1, file.toString())
                     s.execute()
                 }
             }
-            val marker = backupMarker(sqliteHeader(partial)!!.getInt(CHANGE_COUNTER_OFFSET) + 1)
-            JDBC().connect("jdbc:sqlite:$partial", Properties())!!.use { w ->
+            // 표식을 쓰는 쓰기 한 번이 변경 카운터를 1 올린다
+            val marker = backupMarker(sqliteHeader(file)!!.getInt(CHANGE_COUNTER_OFFSET) + 1)
+            JDBC().connect("jdbc:sqlite:$file", Properties())!!.use { w ->
                 w.createStatement().use { it.execute("PRAGMA application_id = $marker") }
             }
-            check(isReplaceableBackup(partial)) { "the backup marker does not match the file it was written to" }
+            check(isReplaceableBackup(file)) { "the backup marker does not match the file it was written to" }
             checkCanceled()
-            publish(partial, backup)
+            publish(file, backup)
         } finally {
-            Files.deleteIfExists(partial)
+            removeWork(work, partial)
+        }
+    }
+
+    // 만든 것만 지운다. 폴더에 다른 항목이 남았으면 링크를 따라 지우지 않도록 그대로 두고 기록만 한다
+    private fun removeWork(work: Path, partial: Path?) {
+        val created = listOfNotNull(partial, partial?.resolveSibling(partial.fileName.toString() + "-journal"), work)
+        for (path in created) {
+            try {
+                Files.deleteIfExists(path)
+            } catch (e: IOException) {
+                thisLogger().warn("Cannot remove $path left by the pre-import backup", e)
+            }
         }
     }
 
