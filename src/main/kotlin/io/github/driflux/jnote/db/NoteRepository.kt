@@ -225,7 +225,6 @@ class NoteRepository(
         }
     }
 
-    /** uid로 찾은 노트만 지운다. id는 지운 뒤 재사용되거나 DB가 바뀌면 다른 노트를 가리킬 수 있다. */
     internal fun deleteReturningTagIds(uids: List<String>): CompletableFuture<List<Pair<Note, List<Long>>>> = database.submit { c ->
         c.createStatement().use { it.execute("BEGIN IMMEDIATE") }
         try {
