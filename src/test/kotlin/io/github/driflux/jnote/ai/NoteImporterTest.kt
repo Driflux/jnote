@@ -21,7 +21,13 @@ import org.junit.Test
 import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.AclEntry
+import java.nio.file.attribute.AclEntryFlag
+import java.nio.file.attribute.AclEntryPermission
+import java.nio.file.attribute.AclEntryType
+import java.nio.file.attribute.AclFileAttributeView
 import java.nio.file.attribute.PosixFilePermissions
+import java.nio.file.attribute.UserPrincipal
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
@@ -516,6 +522,86 @@ class NoteImporterTest {
         assertEquals(PosixFilePermissions.fromString("rw-------"), Files.getPosixFilePermissions(dir.resolve("jnote.pre-import.bak")))
     }
 
+    private class FakeAclView(private val owner: UserPrincipal, var entries: List<AclEntry>) : AclFileAttributeView {
+        override fun name() = "acl"
+        override fun getOwner() = owner
+        override fun setOwner(owner: UserPrincipal) = error("owner must not change")
+        override fun getAcl() = entries
+        override fun setAcl(acl: List<AclEntry>) {
+            entries = acl
+        }
+    }
+
+    private val me = object : UserPrincipal { override fun getName() = "me" }
+
+    private fun inheritedRead(): List<AclEntry> {
+        val everyone = object : UserPrincipal { override fun getName() = "Everyone" }
+        return listOf(AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(everyone).setPermissions(AclEntryPermission.READ_DATA).build())
+    }
+
+    @Test fun restrictingAFolderToTheOwnerPassesTheEntryToNewFiles() {
+        val view = FakeAclView(me, inheritedRead())
+
+        restrictToOwner(view)
+
+        val only = view.entries.single()
+        assertEquals(AclEntryType.ALLOW, only.type())
+        assertEquals(me, only.principal())
+        assertEquals(AclEntryPermission.entries.toSet(), only.permissions())
+        assertEquals(setOf(AclEntryFlag.FILE_INHERIT, AclEntryFlag.DIRECTORY_INHERIT), only.flags())
+    }
+
+    @Test fun backupInAFolderThatSharesReadAccessIsReadableOnlyByTheOwner() {
+        assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("acl"))
+        val everyone = try {
+            dir.fileSystem.userPrincipalLookupService.lookupPrincipalByGroupName("Everyone")
+        } catch (e: java.io.IOException) {
+            org.junit.Assume.assumeNoException(e)
+            return
+        }
+        val folder = Files.getFileAttributeView(dir, AclFileAttributeView::class.java)
+        folder.acl = folder.acl + AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(everyone)
+            .setPermissions(AclEntryPermission.READ_DATA).setFlags(AclEntryFlag.FILE_INHERIT).build()
+        val control = Files.createFile(dir.resolve("control.txt"))
+        val inherited = Files.getFileAttributeView(control, AclFileAttributeView::class.java).acl.any { it.principal() == everyone }
+        Files.delete(control)
+        assertTrue("a new file in the folder is readable by Everyone", inherited)
+
+        importer.importNow(listOf(FormatNote(uid = null, title = "x"))).get()
+
+        val view = Files.getFileAttributeView(dir.resolve("jnote.pre-import.bak"), AclFileAttributeView::class.java)
+        val only = view.acl.single()
+        assertEquals(view.owner, only.principal())
+        assertEquals(AclEntryType.ALLOW, only.type())
+    }
+
+    @Test fun cleanupRemovesOnlyWhatTheBackupCreated() {
+        val outside = Files.createDirectories(dir.resolve("outside")).resolve("keep.txt").also { Files.writeString(it, "keep") }
+        val probe = try {
+            Files.createSymbolicLink(dir.resolve("probe"), outside.parent)
+        } catch (e: UnsupportedOperationException) {
+            org.junit.Assume.assumeNoException(e)
+            return
+        } catch (e: java.io.IOException) {
+            org.junit.Assume.assumeNoException(e)
+            return
+        }
+        Files.delete(probe)
+        var work: Path? = null
+        val plantLink = {
+            if (work == null) {
+                work = Files.list(dir).use { s -> s.filter { Files.isDirectory(it) && it.fileName.toString().startsWith("jnote-pre-import-") }.findFirst().orElse(null) }
+                work?.let { Files.createSymbolicLink(it.resolve("link"), outside.parent) }
+            }
+        }
+
+        importer.importNow(listOf(FormatNote(uid = null, title = "x")), plantLink).get()
+
+        assertEquals("keep", Files.readString(outside))
+        assertEquals(listOf("x"), all().map { it.title })
+        assertTrue("a folder with a foreign entry is left in place", Files.isDirectory(work!!))
+    }
+
     @Test fun backupIsTheStateRightBeforeThisImportEvenWhenAnotherProcessWroteMeanwhile() {
         val other = Database(dir.resolve("jnote.db"))
         try {
@@ -615,7 +701,9 @@ class NoteImporterTest {
     @Test fun aFileCreatedAtTheBackupNameWhileTheBackupIsWrittenIsNotReplaced() {
         val path = dir.resolve("jnote.pre-import.bak")
         val plantOnceTheTempFileIsWritten = {
-            val written = Files.list(dir).use { s -> s.anyMatch { it.fileName.toString().startsWith("jnote-pre-import-") && Files.size(it) > 0 } }
+            val written = Files.walk(dir).use { s ->
+                s.anyMatch { Files.isRegularFile(it) && dir.relativize(it).toString().startsWith("jnote-pre-import-") && Files.size(it) > 0 }
+            }
             if (written && !Files.exists(path)) Files.writeString(path, "planted")
         }
 
