@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-29
 - Issue: #131
-- PR: #TBD
+- PR: #155
 
 ## Context
 Export (ADR 0016, PR #81) checks that the target file is not the active database and moves the finished file onto the target in one job on the DB executor. A DB path change was meant to serialize with that job. `CopyThenSwitch` does, because `DatabaseCopier.copy` runs the copy and `DatabaseService.replace` in one job on the same executor. `SwitchToExisting` did not. It called `requireUsable` and then `service.replace` on the caller thread, under the service lock only.
