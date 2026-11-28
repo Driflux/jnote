@@ -110,7 +110,6 @@ class NoteExporter(
 
     internal companion object {
         private const val CANCEL_POLL_MILLIS = 100L
-        // 선택한 uid를 JSON 배열 하나로 묶어 바인딩하므로 SQLite 변수 개수 한도에 걸리지 않고 나눠 보낼 필요도 없다
         private const val SELECTED_UIDS = "(SELECT value FROM json_each(?))"
 
         fun toExported(note: Note, tags: List<String>): ExportedNote {
