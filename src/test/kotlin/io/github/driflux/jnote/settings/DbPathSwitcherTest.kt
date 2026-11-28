@@ -185,6 +185,21 @@ class DbPathSwitcherTest : BasePlatformTestCase() {
         assertEquals(1, probeCount(current))
     }
 
+    fun testCopyWithoutASourceFileRechecksTheTargetAfterWaitingForAnExport() {
+        val target = dir.resolve("next.db")
+        val retired = Database(dir.resolve("retired.db"))
+        try {
+            val failure = exportWhileSwitching(retired, target, DbPathChange.Plan.CopyThenSwitch(target))
+
+            assertTrue(failure.toString(), failure is java.nio.file.FileAlreadyExistsException)
+        } finally {
+            retired.close()
+        }
+        assertFalse(Files.exists(current))
+        assertEquals(current, service.currentPath())
+        assertEquals(current.toString(), settings.state.dbPath)
+    }
+
     /**
      * [database]에서 [target]으로 내보내되, 확인과 이동 사이에서 [plan]을 실행하고 그 전환의 예외를 돌려준다.
      * 전환이 이 경로 잠금을 기다리기 시작하거나 경로를 바꾼 것을 본 뒤에 이동한다.
@@ -198,14 +213,17 @@ class DbPathSwitcherTest : BasePlatformTestCase() {
                 failure = e
             }
         }
-        NoteExporter(database) { block ->
-            service.withActivePath { active ->
-                switching.start()
-                awaitWaiterOrPathChange(active)
-                block(active)
-            }
-        }.export(target, null) {}
-        switching.join(20_000)
+        try {
+            NoteExporter(database) { block ->
+                service.withActivePath { active ->
+                    switching.start()
+                    awaitWaiterOrPathChange(active)
+                    block(active)
+                }
+            }.export(target, null) {}
+        } finally {
+            switching.join(20_000)
+        }
         assertFalse("switch did not finish", switching.isAlive)
         return failure
     }

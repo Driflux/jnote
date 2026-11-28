@@ -62,7 +62,13 @@ object DatabaseCopier {
         commit: () -> Boolean,
     ): Boolean {
         requireNothingAt(target)
-        if (!Files.exists(source)) return commit()
+        if (!Files.exists(source)) {
+            return exclusive {
+                checkCancelled()
+                requireNothingAt(target)
+                commit()
+            }
+        }
         val parent = target.toAbsolutePath().parent
         Files.createDirectories(parent)
         // 임시 파일에 다 쓴 뒤 한 번에 옮겨, 대상 경로가 중간 상태로 보이는 일이 없게 한다
@@ -80,23 +86,19 @@ object DatabaseCopier {
                 }
             }
             checkCancelled()
-        } catch (e: Throwable) {
+            return exclusive { moveThenCommit(temp, target, checkCancelled, commit) }
+        } finally {
+            // 옮긴 뒤에는 임시 파일이 없으므로 아무 일도 하지 않는다
             Files.deleteIfExists(temp)
-            throw e
         }
-        return exclusive { moveThenCommit(temp, target, commit) }
     }
 
-    private fun moveThenCommit(temp: Path, target: Path, commit: () -> Boolean): Boolean {
-        var moved = false
-        try {
-            // ATOMIC_MOVE는 있는 파일을 덮어쓰므로, 복사하는 사이 누가 만들었는지 옮기기 직전에 다시 본다
-            requireNothingAt(target)
-            Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE)
-            moved = true
-        } finally {
-            if (!moved) Files.deleteIfExists(temp)
-        }
+    private fun moveThenCommit(temp: Path, target: Path, checkCancelled: () -> Unit, commit: () -> Boolean): Boolean {
+        // 잠금을 기다리는 사이 들어온 취소를 옮기기 전에 받는다
+        checkCancelled()
+        // ATOMIC_MOVE는 있는 파일을 덮어쓰므로, 복사하는 사이 누가 만들었는지 옮기기 직전에 다시 본다
+        requireNothingAt(target)
+        Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE)
         // 옮긴 뒤로는 취소를 받지 않는다. 복사본은 전환과 함께 남거나 함께 지워진다
         val committed = try {
             commit()
