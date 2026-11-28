@@ -28,13 +28,18 @@ internal class FileNoteCache(
 
     val isIdle: Boolean get() = inFlight.get() == 0
 
-    fun lookup(relPath: String, onChanged: () -> Unit, onFailed: (Throwable) -> Unit): List<CachedNote>? {
+    fun lookup(relPath: String, database: Database?, onChanged: () -> Unit, onFailed: (Throwable) -> Unit): List<CachedNote>? {
         var startVersion = -1
         val notes: List<CachedNote>?
         val entry: Entry
         synchronized(lock) {
             if (entries.size >= maxFiles && relPath !in entries) entries.clear()
             entry = entries.getOrPut(relPath) { Entry() }
+            // 다른 DB 에서 읽은 항목은 없는 것으로 보고 지금 DB 에서 다시 읽는다
+            if (entry.loaded?.database.let { it != null && it !== database }) {
+                entry.loaded = null
+                entry.version = -1
+            }
             notes = entry.loaded?.notes
             if (!entry.loading && entry.version != version) {
                 entry.loading = true

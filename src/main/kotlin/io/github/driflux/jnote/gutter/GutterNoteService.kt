@@ -18,6 +18,7 @@ import com.intellij.util.concurrency.AppExecutorUtil
 import io.github.driflux.jnote.NotesChanged
 import io.github.driflux.jnote.NotesChangedListener
 import io.github.driflux.jnote.anchor.AnchorLines
+import io.github.driflux.jnote.db.Database
 import io.github.driflux.jnote.db.DatabaseClosedException
 import io.github.driflux.jnote.db.DatabaseService
 import io.github.driflux.jnote.db.NoteRepository
@@ -88,8 +89,8 @@ internal class GutterNoteService(private val project: Project) : Disposable, Pre
 
     fun notesFor(file: VirtualFile, relPath: String): List<CachedNote>? {
         if (disposed) return null
-        discardIfDatabaseChanged()
-        return cache.lookup(relPath, onChanged = { restart(file) }, onFailed = { failed(file, relPath, it) })
+        val database = discardIfDatabaseChanged()
+        return cache.lookup(relPath, database, onChanged = { restart(file) }, onFailed = { failed(file, relPath, it) })
     }
 
     fun track(document: Document, relPath: String, notes: List<CachedNote>): List<CachedNote> {
@@ -118,17 +119,18 @@ internal class GutterNoteService(private val project: Project) : Disposable, Pre
         }
     }
 
-    private fun discardIfDatabaseChanged() {
+    private fun discardIfDatabaseChanged(): Database? {
         val now = DatabaseService.getInstance().current()
         synchronized(this) {
             val seen = seenDatabase
             val same = seen != null && seen.path == now.path && (seen.database == null || seen.database === now.database)
             seenDatabase = now
-            if (same) return
+            if (same) return now.database
             cache.clear()
             positions.clear()
             failureReported.set(false)
         }
+        return now.database
     }
 
     private fun onNotesChanged() {
