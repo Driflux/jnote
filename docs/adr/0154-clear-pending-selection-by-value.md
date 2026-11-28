@@ -17,6 +17,12 @@ The effect is visible. A handled request for a note id of 128 or higher stays pe
 - The stored type stays `AtomicReference<Long?>`. `null` means no request. Only `clear` compared the stored value.
 - No other `AtomicReference` of a boxed type in `src/main` uses `compareAndSet`. The other `compareAndSet` calls are on `AtomicBoolean`.
 
+- Reasons kept from the removed source comments:
+  - `PendingNoteSelection` holds one unhandled request. A request that opens the Tool Window for the first time is published before the panel exists and has no subscriber, so the new panel reads it after its first load and selects the row.
+  - The side that selects successfully clears the request. A request whose note is not in the list stays until the next request overwrites it, and is tried again when the list changes.
+  - `clear` removes only the request with the same id. A newer request for a different id that arrived in between stays.
+  - `NoteSelection.request` runs on the EDT. It stores the request first, then opens the Tool Window, then publishes the topic, so the note is selected whether the panel already exists or is created now.
+
 ## Alternatives considered
 - **`AtomicLong` with a sentinel such as 0 for no request.** It compares primitives, but it adds a magic value that every reader must know. Rejected.
 - **Read, compare by value, then `compareAndSet` with the observed reference.** Correct, but it needs a retry loop that `updateAndGet` already gives. Rejected.
