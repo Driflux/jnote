@@ -161,16 +161,17 @@ internal class GutterNoteService(private val project: Project) : Disposable, Pre
 
     private fun load(relPath: String): CompletableFuture<LoadedNotes> =
         CompletableFuture.supplyAsync({ project.service<ProjectKeyService>().resolve().key }, AppExecutorUtil.getAppExecutorService())
-            .thenCompose { key ->
+            // 키 조회가 먼저 끝나면 thenCompose 는 붙이는 스레드(서비스 락을 잡은 notesFor, EDT 일 수 있다)에서 돌므로 앱 실행기에서 돌게 한다
+            .thenComposeAsync({ key ->
                 val databases = DatabaseService.getInstance()
                 if (databases.openDatabaseOrNull() == null && !Files.exists(databases.currentPath())) {
-                    return@thenCompose CompletableFuture.completedFuture(LoadedNotes(null, emptyList()))
+                    return@thenComposeAsync CompletableFuture.completedFuture(LoadedNotes(null, emptyList()))
                 }
                 val database = databases.database
                 val notes = NoteRepository(database).listByPath(key, relPath)
                 val tags = TagRepository(database).tagsByPath(key, relPath)
                 notes.thenCombine(tags) { found, tagsByNote -> LoadedNotes(database, found.mapNotNull { CachedNote.of(it, tagsByNote[it.id].orEmpty()) }) }
-            }
+            }, AppExecutorUtil.getAppExecutorService())
 
     private fun failed(file: VirtualFile, relPath: String, error: Throwable) {
         val cause = if (error is CompletionException) error.cause ?: error else error
