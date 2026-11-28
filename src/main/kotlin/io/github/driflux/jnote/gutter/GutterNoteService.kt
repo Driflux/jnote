@@ -75,20 +75,14 @@ internal class GutterNoteService(private val project: Project) : Disposable, Pre
         if (disposed) return null
         val file = FileDocumentManager.getInstance().getFile(document) ?: return null
         val relPath = AnchorLines.relativePath(project.basePath, file.path) ?: return null
-        // DB 전환은 seenDatabase 교체와 캐시 비우기를 이 락 안에서 함께 하므로, 같은 락에서 읽은 노트는 이 DB의 것이다
-        val (seen, notes) = synchronized(this) { seenDatabase to cache.peek(relPath) }
-        val database = seen?.takeIf(::matchesCurrentDatabase)?.database ?: return null
-        if (notes.isNullOrEmpty()) return null
-        val covering = NotePreviewText.covering(positions.sync(document, relPath, database, notes), line + 1)
+        val loaded = cache.peek(relPath) ?: return null
+        val database = loaded.database?.takeIf { it === DatabaseService.getInstance().current().database } ?: return null
+        if (loaded.notes.isEmpty()) return null
+        val covering = NotePreviewText.covering(positions.sync(document, relPath, database, loaded.notes), line + 1)
         return if (covering.isEmpty()) null else PreviewNotes(database, covering)
     }
 
     override fun notesAt(document: Document, line: Int): PreviewNotes? = notesCovering(document, line)
-
-    private fun matchesCurrentDatabase(seen: DatabaseService.Current): Boolean {
-        val now = DatabaseService.getInstance().current()
-        return seen.path == now.path && (seen.database == null || seen.database === now.database)
-    }
 
     internal fun isTracking(document: Document): Boolean = positions.isTracking(document)
 
@@ -149,17 +143,17 @@ internal class GutterNoteService(private val project: Project) : Disposable, Pre
         }, project.disposed)
     }
 
-    private fun load(relPath: String): CompletableFuture<List<CachedNote>> =
+    private fun load(relPath: String): CompletableFuture<LoadedNotes> =
         CompletableFuture.supplyAsync({ project.service<ProjectKeyService>().resolve().key }, AppExecutorUtil.getAppExecutorService())
             .thenCompose { key ->
                 val databases = DatabaseService.getInstance()
                 if (databases.openDatabaseOrNull() == null && !Files.exists(databases.currentPath())) {
-                    return@thenCompose CompletableFuture.completedFuture(emptyList())
+                    return@thenCompose CompletableFuture.completedFuture(LoadedNotes(null, emptyList()))
                 }
                 val database = databases.database
                 val notes = NoteRepository(database).listByPath(key, relPath)
                 val tags = TagRepository(database).tagsByPath(key, relPath)
-                notes.thenCombine(tags) { found, tagsByNote -> found.mapNotNull { CachedNote.of(it, tagsByNote[it.id].orEmpty()) } }
+                notes.thenCombine(tags) { found, tagsByNote -> LoadedNotes(database, found.mapNotNull { CachedNote.of(it, tagsByNote[it.id].orEmpty()) }) }
             }
 
     private fun failed(file: VirtualFile, relPath: String, error: Throwable) {

@@ -1,17 +1,21 @@
 package io.github.driflux.jnote.gutter
 
 import com.intellij.util.concurrency.AppExecutorUtil
+import io.github.driflux.jnote.db.Database
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicInteger
 
+/** 한 파일의 노트와 그 노트를 실제로 읽은 DB. DB 파일이 없어 읽지 않았으면 database 는 null. */
+internal class LoadedNotes(val database: Database?, val notes: List<CachedNote>)
+
 internal class FileNoteCache(
-    private val loader: (String) -> CompletableFuture<List<CachedNote>>,
+    private val loader: (String) -> CompletableFuture<LoadedNotes>,
     private val callbackExecutor: Executor = AppExecutorUtil.getAppExecutorService(),
     private val maxFiles: Int = MAX_FILES,
 ) {
     private class Entry {
-        var notes: List<CachedNote>? = null
+        var loaded: LoadedNotes? = null
 
         var version = -1
         var loading = false
@@ -31,7 +35,7 @@ internal class FileNoteCache(
         synchronized(lock) {
             if (entries.size >= maxFiles && relPath !in entries) entries.clear()
             entry = entries.getOrPut(relPath) { Entry() }
-            notes = entry.notes
+            notes = entry.loaded?.notes
             if (!entry.loading && entry.version != version) {
                 entry.loading = true
                 startVersion = version
@@ -41,7 +45,7 @@ internal class FileNoteCache(
         return notes
     }
 
-    fun peek(relPath: String): List<CachedNote>? = synchronized(lock) { entries[relPath]?.notes }
+    fun peek(relPath: String): LoadedNotes? = synchronized(lock) { entries[relPath]?.loaded }
 
     fun contains(relPath: String): Boolean = synchronized(lock) { relPath in entries }
 
@@ -76,7 +80,7 @@ internal class FileNoteCache(
         relPath: String,
         entry: Entry,
         startVersion: Int,
-        loaded: List<CachedNote>?,
+        loaded: LoadedNotes?,
         error: Throwable?,
         onChanged: () -> Unit,
         onFailed: (Throwable) -> Unit,
@@ -91,8 +95,8 @@ internal class FileNoteCache(
                 entry.version = startVersion
                 entry.loading = false
                 if (error == null) {
-                    changed = entry.notes.orEmpty() != loaded
-                    entry.notes = loaded
+                    changed = entry.loaded?.notes.orEmpty() != loaded?.notes
+                    entry.loaded = loaded
                 }
             }
         }

@@ -1,5 +1,6 @@
 package io.github.driflux.jnote.gutter
 
+import io.github.driflux.jnote.db.Database
 import io.github.driflux.jnote.model.NoteStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -11,11 +12,13 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executor
 
 class FileNoteCacheTest {
-    private val loads = mutableListOf<Pair<String, CompletableFuture<List<CachedNote>>>>()
+    private val loads = mutableListOf<Pair<String, CompletableFuture<LoadedNotes>>>()
     private val changed = mutableListOf<String>()
     private val failed = mutableListOf<Throwable>()
     private val direct = Executor { it.run() }
-    private val cache = FileNoteCache({ path -> CompletableFuture<List<CachedNote>>().also { loads += path to it } }, direct)
+    private val cache = FileNoteCache({ path -> CompletableFuture<LoadedNotes>().also { loads += path to it } }, direct)
+
+    private fun CompletableFuture<LoadedNotes>.complete(notes: List<CachedNote>) = complete(LoadedNotes(null, notes))
 
     private fun note(id: Long, title: String = "t$id") = CachedNote(id, "u$id", title, "", emptyList(), null, NoteStatus.OK, 1, 1, "")
 
@@ -41,6 +44,22 @@ class FileNoteCacheTest {
         assertEquals(1, loads.size)
         assertEquals(listOf("a"), changed)
         assertTrue(cache.isIdle)
+    }
+
+    @Test
+    fun peekGivesTheDatabaseOfTheLatestLoadEvenWhenTheNotesDidNotChange() {
+        val first = Database(java.nio.file.Path.of("a.db"))
+        val second = Database(java.nio.file.Path.of("b.db"))
+        lookup("a")
+        loads[0].second.complete(LoadedNotes(first, listOf(note(1))))
+        cache.invalidate()
+        lookup("a")
+
+        loads[1].second.complete(LoadedNotes(second, listOf(note(1))))
+
+        assertSame(second, cache.peek("a")!!.database)
+        assertEquals(listOf(note(1)), cache.peek("a")!!.notes)
+        assertEquals(listOf("a"), changed)
     }
 
     @Test
@@ -168,7 +187,7 @@ class FileNoteCacheTest {
 
     @Test
     fun overTheFileLimitTheCacheStartsOver() {
-        val small = FileNoteCache({ path -> CompletableFuture<List<CachedNote>>().also { loads += path to it } }, direct, maxFiles = 2)
+        val small = FileNoteCache({ path -> CompletableFuture<LoadedNotes>().also { loads += path to it } }, direct, maxFiles = 2)
         small.lookup("a", { }, { })
         small.lookup("b", { }, { })
         loads[0].second.complete(listOf(note(1)))
