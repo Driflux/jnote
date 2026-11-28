@@ -15,7 +15,7 @@ The Tool Window's Delete button and Delete key, and the gutter preview's Delete,
 - Undo is unchanged: `NoteDeletion` keeps the database it deleted from, and restores the deleted rows with their original id and uid.
 
 ## Alternatives considered
-- **Keep the id lookup with the uid check (main since PR #89).** Same safety, but a note that only changed id (it cannot today) would be missed, and every caller has to carry both values. The uid is the stable identity used by import and copy already. Rejected.
+- **Keep the id lookup with the uid check (main since PR #89).** Same protection against another note with a reused id. It also skips a stale selection after a DB switch when the new database holds the same note under another id, but it still deletes that copy when the ids happen to match, so it does not tie the selection to its database either. A note that only changed id (it cannot today) would be missed, and every caller has to carry both values. The uid is the stable identity used by import and copy already. Rejected.
 - **Clear the selection on a DB switch.** Closes one path but not the id reuse across processes. Rejected.
 - **Add `AUTOINCREMENT` to stop id reuse.** A schema migration, and it does not help the DB switch. Rejected.
 
@@ -24,7 +24,8 @@ The Tool Window's Delete button and Delete key, and the gutter preview's Delete,
   - A stale row can no longer delete another note, whatever the database or process.
 - Cons and what we accept
   - The lookup is by the `uid` unique index instead of the primary key, one indexed read per note.
-  - Deleting a note that is already gone now shows a warning instead of a silent refresh.
+  - In the Tool Window, deleting a note that is already gone now shows a warning instead of a silent refresh. The gutter preview still refreshes silently.
+  - A stale selection from before a DB switch deletes the note with the same uid in the new database, for example a copy imported from the old one (import keeps the uid), and the warning does not show because the note was found. That note is the same note by uid, and Undo restores it. Tying the selection to the database it was read from would close this, and is left out of this PR.
 - Tests
   - `NoteDeletionTest`: a stale uid whose id was reused deletes nothing and keeps the new note; a selection from the database before a switch deletes nothing in the new database; existing cases use uids. The test PR #89 added for a reused id with another uid is replaced by the stale-uid case, which covers the same situation.
   - `NoteDetailPanelTest.testDeletingAStaleNoteWhoseIdWasReusedReportsItAndKeepsTheOtherNote`: the panel reports the stale delete, keeps the other note, and refreshes.
