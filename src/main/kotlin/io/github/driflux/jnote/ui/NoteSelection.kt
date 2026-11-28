@@ -21,9 +21,12 @@ internal class PendingNoteSelection {
 
     fun peek(): Long? = id.get()
 
-    /** 같은 요청일 때만 지운다. 그 사이 새 요청이 들어왔다면 그대로 둔다. */
+    /**
+     * 같은 요청일 때만 지운다. 그 사이 새 요청이 들어왔다면 그대로 둔다.
+     * compareAndSet 은 박싱된 Long 을 참조로 비교해 캐시(-128..127) 밖의 id 를 못 지우므로 값으로 비교한다.
+     */
     fun clear(noteId: Long) {
-        id.compareAndSet(noteId, null)
+        id.updateAndGet { if (it == noteId) null else it }
     }
 
     fun take(): Long? = id.getAndSet(null)
