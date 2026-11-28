@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-29
 - Issue: #172
-- PR: #PRNUM
+- PR: #173
 
 ## Context
 ADR 0108 made the settings page (`JNoteConfigurable`) load `DbPathSettings` on the application pool and then run one step on the EDT. That step fills the field only if its panel generation is still current. `testDisposingBeforeTheSettingArrivesDropsTheLoad` checks that a panel disposed before the load completes is not filled.
