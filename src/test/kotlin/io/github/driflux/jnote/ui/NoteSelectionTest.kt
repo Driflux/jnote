@@ -120,6 +120,20 @@ class NoteSelectionTest : BasePlatformTestCase() {
         assertEquals(ids[0], panel.list.selectedValue?.summary?.id)
     }
 
+    fun testRequestWaitingAcrossADatabaseSwitchDoesNotSelectANoteWithTheSameId() {
+        val key = projectKey()
+        val requested = repo.create(NewNote.code(key, "src/A.kt", 1, 1, "old database")).get()
+        NoteSelection.request(project, requested.id) { }
+        dbService.switchTo(dir.resolve("other.db"))
+        val sameId = repo.create(NewNote.code(key, "src/A.kt", 1, 1, "new database")).get()
+        assertEquals(requested.id, sameId.id)
+
+        val panel = newPanel()
+        awaitUntil("list loaded") { panel.list.model.size == 1 }
+
+        assertNull(panel.list.selectedValue)
+    }
+
     fun testRequestPublishesTheTopicWithProjectAndId() {
         val received = mutableListOf<Long>()
         ApplicationManager.getApplication().messageBus.connect(testRootDisposable)
