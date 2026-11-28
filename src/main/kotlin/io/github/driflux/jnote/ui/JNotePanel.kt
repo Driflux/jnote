@@ -212,7 +212,6 @@ class JNotePanel internal constructor(
 
     private val focusEntry = FocusEntry(this)
 
-    // 복사를 요청한 뒤 클립보드가 바뀌었는지 알려고 IDE의 클립보드 변경 횟수를 센다
     private val clipboardChanges = AtomicInteger()
 
     @Volatile
