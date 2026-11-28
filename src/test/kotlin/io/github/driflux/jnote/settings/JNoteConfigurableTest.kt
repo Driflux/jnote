@@ -146,7 +146,7 @@ class JNoteConfigurableTest : BasePlatformTestCase() {
     fun testDisposingBeforeTheSettingArrivesDropsTheLoad() {
         val release = CountDownLatch(1)
         val configurable = JNoteConfigurable()
-        configurable.loadSettings = { release.await(10, TimeUnit.SECONDS) }
+        configurable.loadSettings = { check(release.await(10, TimeUnit.SECONDS)) }
         val field = fieldOf(configurable)
         configurable.disposeUIResources()
 
