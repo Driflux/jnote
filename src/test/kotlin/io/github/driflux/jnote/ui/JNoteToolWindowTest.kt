@@ -1,8 +1,11 @@
 package io.github.driflux.jnote.ui
 
-import com.intellij.ide.DataManager
-import com.intellij.ide.impl.HeadlessDataManager
 import com.intellij.openapi.actionSystem.ActionManager
+import com.intellij.openapi.actionSystem.ActionPlaces
+import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.actionSystem.CommonDataKeys
+import com.intellij.openapi.actionSystem.Presentation
+import com.intellij.openapi.actionSystem.impl.SimpleDataContext
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.keymap.KeymapManager
 import com.intellij.openapi.keymap.KeymapUtil
@@ -15,7 +18,7 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.ui.SimpleColoredComponent
 import io.github.driflux.jnote.JNoteBundle
 import io.github.driflux.jnote.NotesChanged
-import io.github.driflux.jnote.ai.SELECTED_NOTES
+import io.github.driflux.jnote.ai.ExportSelectedNotesAction
 import io.github.driflux.jnote.db.DatabasePaths
 import io.github.driflux.jnote.db.DatabaseService
 import io.github.driflux.jnote.db.NoteRepository
@@ -112,17 +115,30 @@ class JNoteToolWindowTest : BasePlatformTestCase() {
         awaitUntil("db opened by first load") { dbService.openDatabaseOrNull() != null }
     }
 
-    fun testPanelProvidesTheSelectedNotesToActions() {
+    fun testExportSelectedNotesFromTheEditorUsesTheListSelection() {
         val note = repo.create(NewNote.free("pick me")).get()
         val panel = newPanel()
         awaitUntil("list loaded") { panel.list.model.size == 1 }
-        HeadlessDataManager.fallbackToProductionDataManager(testRootDisposable)
-        val context = { DataManager.getInstance().getDataContext(panel.list) }
-        assertTrue(context().getData(SELECTED_NOTES).isNullOrEmpty())
+        myFixture.configureByText("A.txt", "text")
+        val started = mutableListOf<Set<String>?>()
+        val action = ExportSelectedNotesAction({ dir.resolve("out.json") }, { _, _, uids -> started += uids })
+        val fromEditor = {
+            val context = SimpleDataContext.builder()
+                .add(CommonDataKeys.PROJECT, project)
+                .add(CommonDataKeys.EDITOR, myFixture.editor)
+                .build()
+            AnActionEvent.createFromDataContext(ActionPlaces.MAIN_MENU, Presentation(), context).also(action::update)
+        }
+        assertFalse(fromEditor().presentation.isEnabled)
 
         panel.list.selectedIndex = 0
 
-        assertEquals(listOf(note.id), context().getData(SELECTED_NOTES)?.map { it.id })
+        assertTrue(fromEditor().presentation.isEnabled)
+        action.actionPerformed(fromEditor())
+        assertEquals(listOf<Set<String>?>(setOf(note.uid)), started)
+
+        Disposer.dispose(panel)
+        assertFalse("a closed list leaves no selection behind", fromEditor().presentation.isEnabled)
     }
 
     fun testPanelListsCurrentProjectAndGlobalNotesMostRecentFirst() {

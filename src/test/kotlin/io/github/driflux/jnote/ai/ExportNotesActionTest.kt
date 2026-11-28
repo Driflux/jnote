@@ -11,6 +11,7 @@ import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.actionSystem.DataContext
 import com.intellij.openapi.actionSystem.Presentation
 import com.intellij.openapi.actionSystem.impl.SimpleDataContext
+import com.intellij.openapi.components.service
 import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.project.Project
 import com.intellij.testFramework.PlatformTestUtil
@@ -44,6 +45,7 @@ class ExportNotesActionTest : BasePlatformTestCase() {
 
     override fun tearDown() {
         try {
+            project.service<SelectedNotes>().notes = emptyList()
             db.close()
             dir.toFile().deleteRecursively()
         } finally {
@@ -52,9 +54,9 @@ class ExportNotesActionTest : BasePlatformTestCase() {
     }
 
     private fun event(action: AnAction, selected: List<NoteSummary>?): AnActionEvent {
-        val builder = SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project)
-        if (selected != null) builder.add(SELECTED_NOTES, selected)
-        return AnActionEvent.createFromDataContext(ActionPlaces.MAIN_MENU, Presentation(), builder.build())
+        project.service<SelectedNotes>().notes = selected.orEmpty()
+        val context = SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project).build()
+        return AnActionEvent.createFromDataContext(ActionPlaces.MAIN_MENU, Presentation(), context)
     }
 
     private fun note(id: Long) = NoteSummary(id, "uid-$id", io.github.driflux.jnote.model.NoteKind.FREE, null, null, null, null, null,
