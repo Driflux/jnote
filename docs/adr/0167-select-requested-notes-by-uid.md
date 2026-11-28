@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-29
 - Issue: #167
-- PR: TBD
+- PR: #170
 
 ## Context
 The gutter icon click, the note chooser and Open in the gutter preview call `NoteSelection.request` to select a note in the Tool Window. When the Tool Window or its list is not ready, the request waits in `PendingNoteSelection` and `JNotePanel.render` applies it after a later load.
