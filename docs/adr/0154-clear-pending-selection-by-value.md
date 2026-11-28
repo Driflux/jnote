@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-29
 - Issue: #154
-- PR: TBD
+- PR: #169
 
 ## Context
 `NoteSelection.request` stores the requested note id in `PendingNoteSelection` so a Tool Window that is not ready yet can pick it up after its first load. `JNotePanel.selectAndClear` selects the row and then calls `PendingNoteSelection.clear(noteId)`, which must remove the request only when no newer request for a different id replaced it.
