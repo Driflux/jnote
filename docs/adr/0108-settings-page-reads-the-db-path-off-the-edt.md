@@ -25,5 +25,5 @@ ADR 0060 moved the DB path lookup in `DatabaseService` onto the DB thread, so th
 - Cons and what we accept: on the very first open the field is disabled and empty for the moment the background load takes. If the service is already loaded (any earlier JNote use in the session), the field is filled on the next EDT turn.
 - Cons and what we accept: a failure while creating the `DbPathSettings` service leaves the field disabled. The platform logs state-loading problems and falls back to the default state, so this path is not expected to occur; no extra error UI is added for it.
 - The first service creation reads `jnote.xml` (the reason the page creates the service in the background first). The settings tests wait for the background copy and switch by dispatching EDT events until they finish, because both are background jobs.
-- Follow-up work: the disposal test (`testDisposingBeforeTheSettingArrivesDropsTheLoad`) polls for a fixed window after the loader returns, so it needs a seam to observe the queued callback deterministically.
+- Follow-up work: the disposal test (`testDisposingBeforeTheSettingArrivesDropsTheLoad`) polled for a fixed window after the loader returned. ADR 0172 (#172) makes it wait for the EDT step to finish.
 - Follow-up work: none otherwise. ADR 0060's follow-up item is closed by this ADR.
