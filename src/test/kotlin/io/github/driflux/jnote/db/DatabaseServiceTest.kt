@@ -242,16 +242,17 @@ class DatabaseServiceTest : BasePlatformTestCase() {
                 return false
             }
         }
-        try {
-            database.submit { gate.await() }
-            PlatformTestUtil.waitWithEventsDispatching("database did not open", { database.isOpen }, 10)
-            LoggedErrorProcessor.executeWith<RuntimeException>(collect) {
+        database.submit { gate.await() }
+        PlatformTestUtil.waitWithEventsDispatching("database did not open", { database.isOpen }, 10)
+        LoggedErrorProcessor.executeWith<RuntimeException>(collect) {
+            try {
                 service.dispose()
                 PlatformTestUtil.waitWithEventsDispatching("close failure was not logged", { warnings.isNotEmpty() }, 10)
+            } finally {
+                gate.countDown()
+                service.dispose()
             }
-        } finally {
-            gate.countDown()
-            service.dispose()
+            Thread.sleep(300)
         }
         assertTrue(warnings.toString(), warnings.single() is java.util.concurrent.TimeoutException)
     }
