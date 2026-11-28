@@ -185,7 +185,7 @@ Start from the exported note, change what you need, and send the whole note back
 
 ### Retagging a note read from `v_notes_export`
 
-The row `uid = 0b6f7f0e-...`, `kind = CODE`, `project = github.com/acme/shop`, `tags = payments,retry`, `updated_at = 1795254161000` (other columns as in the example above) becomes the note below, with `"incident"` added. Every column is carried over, because fields left out are cleared, and `updated_at` becomes `base_updated_at`, so the update is skipped if the note changes before it is applied.
+The row `uid = 0b6f7f0e-...`, `kind = CODE`, `project = github.com/acme/shop`, `tags = payments,retry`, `updated_at = 1795254161000` (other columns as in the example above) becomes the note below, with `"incident"` added. Every column is carried over, because fields left out are cleared, and `updated_at` becomes `base_updated_at`, so the update is skipped if the note's `updated_at` changes, or the note is gone, before it is applied.
 
 ```json
 {

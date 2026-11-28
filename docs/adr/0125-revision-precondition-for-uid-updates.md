@@ -29,7 +29,7 @@ Format v1 (ADR 0016, `docs/ai-format.md`) lets an optional field be added withou
 
 ## Consequences
 - Pros
-  - An organize file can no longer overwrite a newer edit or bring a deleted note back.
+  - An organize file can no longer overwrite an edit that moved the note's `updated_at` (every edit in the note dialog and every import does) or bring back a note that is gone.
   - Old documents keep their meaning. No migration, no new dependency, one extra comparison per item on the DB thread.
 - Cons and what we accept
   - `updated_at` does not move when a tag is renamed or deleted in the tag dictionary, or when relocation moves a note's lines, so those changes are not caught. The skill still re-reads whole rows before publishing and tells the user to discard the file in those cases.
