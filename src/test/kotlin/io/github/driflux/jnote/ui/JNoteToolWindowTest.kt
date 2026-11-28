@@ -1,8 +1,11 @@
 package io.github.driflux.jnote.ui
 
+import com.intellij.openapi.actionSystem.ActionManager
+import com.intellij.openapi.actionSystem.ActionPlaces
+import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.actionSystem.Presentation
 import com.intellij.ide.DataManager
 import com.intellij.ide.impl.HeadlessDataManager
-import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.keymap.KeymapManager
 import com.intellij.openapi.keymap.KeymapUtil
@@ -14,8 +17,10 @@ import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.ui.SimpleColoredComponent
 import io.github.driflux.jnote.JNoteBundle
+import io.github.driflux.jnote.NoteSelectRequested
 import io.github.driflux.jnote.NotesChanged
-import io.github.driflux.jnote.ai.SELECTED_NOTES
+import io.github.driflux.jnote.ai.ExportSelectedNotesAction
+import io.github.driflux.jnote.ai.SelectedNotes
 import io.github.driflux.jnote.db.DatabasePaths
 import io.github.driflux.jnote.db.DatabaseService
 import io.github.driflux.jnote.db.NoteRepository
@@ -112,17 +117,57 @@ class JNoteToolWindowTest : BasePlatformTestCase() {
         awaitUntil("db opened by first load") { dbService.openDatabaseOrNull() != null }
     }
 
-    fun testPanelProvidesTheSelectedNotesToActions() {
+    fun testExportSelectedNotesFromTheEditorUsesTheListSelection() {
         val note = repo.create(NewNote.free("pick me")).get()
         val panel = newPanel()
         awaitUntil("list loaded") { panel.list.model.size == 1 }
+        myFixture.configureByText("A.txt", "text")
         HeadlessDataManager.fallbackToProductionDataManager(testRootDisposable)
-        val context = { DataManager.getInstance().getDataContext(panel.list) }
-        assertTrue(context().getData(SELECTED_NOTES).isNullOrEmpty())
+        val registered = ActionManager.getInstance().getAction("JNote.ExportSelectedNotes")
+        val started = mutableListOf<Set<String>?>()
+        val recording = ExportSelectedNotesAction({ dir.resolve("out.json") }, { _, _, uids -> started += uids })
+        val fromEditor = { action: com.intellij.openapi.actionSystem.AnAction ->
+            val context = DataManager.getInstance().getDataContext(myFixture.editor.contentComponent)
+            AnActionEvent.createFromDataContext(ActionPlaces.MAIN_MENU, Presentation(), context).also { action.update(it) }
+        }
+        assertSame(project, fromEditor(registered).project)
+        assertFalse(fromEditor(registered).presentation.isEnabled)
 
         panel.list.selectedIndex = 0
 
-        assertEquals(listOf(note.id), context().getData(SELECTED_NOTES)?.map { it.id })
+        assertTrue(fromEditor(registered).presentation.isEnabled)
+        recording.actionPerformed(fromEditor(recording))
+        assertEquals(listOf<Set<String>?>(setOf(note.uid)), started)
+
+        Disposer.dispose(panel)
+        assertFalse("a closed list leaves no selection behind", fromEditor(registered).presentation.isEnabled)
+    }
+
+    fun testSelectRequestQueuedBeforeDisposeLeavesNoSelectionBehind() {
+        val note = repo.create(NewNote.free("pick me")).get()
+        val panel = newPanel()
+        awaitUntil("list loaded") { panel.list.model.size == 1 }
+
+        ApplicationManager.getApplication().messageBus.syncPublisher(NoteSelectRequested.TOPIC).noteSelectRequested(project, note.id)
+        Disposer.dispose(panel)
+        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+
+        assertTrue("a disposed list does not apply a queued request", panel.list.isSelectionEmpty)
+    }
+
+    fun testSelectionKeptForExportDropsNotesGoneAfterAReload() {
+        val gone = repo.create(NewNote.free("gone")).get()
+        val kept = repo.create(NewNote.free("kept")).get()
+        val panel = newPanel()
+        awaitUntil("list loaded") { panel.list.model.size == 2 }
+        panel.list.setSelectionInterval(0, 1)
+        assertEquals(setOf(gone.uid, kept.uid), project.service<SelectedNotes>().notes.map { it.uid }.toSet())
+
+        repo.delete(gone.id).get()
+        panel.reload()
+        awaitUntil("reloaded") { panel.list.model.size == 1 }
+
+        assertEquals(listOf(kept.uid), project.service<SelectedNotes>().notes.map { it.uid })
     }
 
     fun testPanelListsCurrentProjectAndGlobalNotesMostRecentFirst() {

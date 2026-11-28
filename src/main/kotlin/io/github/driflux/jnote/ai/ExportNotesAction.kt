@@ -3,17 +3,14 @@ package io.github.driflux.jnote.ai
 import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
-import com.intellij.openapi.actionSystem.DataKey
 import com.intellij.openapi.fileChooser.FileChooserFactory
+import com.intellij.openapi.components.service
 import com.intellij.openapi.fileChooser.FileSaverDescriptor
 import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
 import io.github.driflux.jnote.JNoteBundle
-import io.github.driflux.jnote.model.NoteSummary
 import java.nio.file.Path
 import java.time.LocalDate
-
-val SELECTED_NOTES: DataKey<List<NoteSummary>> = DataKey.create("JNote.SelectedNotes")
 
 abstract class ExportNotesAction(
     private val selectedOnly: Boolean,
@@ -24,17 +21,17 @@ abstract class ExportNotesAction(
 
     override fun update(e: AnActionEvent) {
         e.presentation.isVisible = e.project != null
-        e.presentation.isEnabled = e.project != null && (!selectedOnly || selectedUids(e).isNotEmpty())
+        e.presentation.isEnabled = e.project != null && (!selectedOnly || selected(e).isNotEmpty())
     }
 
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
-        val uids = if (selectedOnly) selectedUids(e).takeIf { it.isNotEmpty() } ?: return else null
+        val uids = if (selectedOnly) selected(e).mapTo(LinkedHashSet()) { it.uid }.takeIf { it.isNotEmpty() } ?: return else null
         val target = askTarget(project) ?: return
         start(project, target, uids)
     }
 
-    private fun selectedUids(e: AnActionEvent): Set<String> = e.getData(SELECTED_NOTES).orEmpty().mapTo(LinkedHashSet()) { it.uid }
+    private fun selected(e: AnActionEvent) = e.project?.service<SelectedNotes>()?.notes.orEmpty()
 
     internal companion object {
         fun askTarget(project: Project): Path? {

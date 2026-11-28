@@ -6,8 +6,6 @@ import com.intellij.openapi.wm.IdeFrame
 import com.intellij.openapi.actionSystem.CommonShortcuts
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.wm.IdeFocusManager
-import com.intellij.openapi.actionSystem.DataSink
-import com.intellij.openapi.actionSystem.UiDataProvider
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.service
 import com.intellij.openapi.fileEditor.FileEditorManager
@@ -39,7 +37,7 @@ import io.github.driflux.jnote.NoteSelectRequested
 import io.github.driflux.jnote.NoteSelectRequestedListener
 import io.github.driflux.jnote.NotesChangedListener
 import io.github.driflux.jnote.action.NoteSaver
-import io.github.driflux.jnote.ai.SELECTED_NOTES
+import io.github.driflux.jnote.ai.SelectedNotes
 import io.github.driflux.jnote.action.RelocateNotesTask
 import io.github.driflux.jnote.anchor.AnchorLines
 import io.github.driflux.jnote.ai.AiInstructions
@@ -86,7 +84,7 @@ class JNotePanel internal constructor(
     private val askTagName: (Project, Tag, List<Tag>) -> String? = TagDialogs::askNewName,
     private val confirmTagDelete: (Project, Tag) -> Boolean = TagDialogs::confirmDelete,
     private val goToCode: (Project, Note) -> Unit = { target, note -> CodeNavigator.goTo(target, note) },
-) : JBPanel<JNotePanel>(BorderLayout()), Disposable, UiDataProvider {
+) : JBPanel<JNotePanel>(BorderLayout()), Disposable {
     constructor(project: Project) : this(project, AppDelayScheduler)
 
     private class Loaded(
@@ -114,6 +112,8 @@ class JNotePanel internal constructor(
     )
 
     private var shownProjectKey: String? = null
+
+    private val selectedNotes = project.service<SelectedNotes>()
 
     @Volatile
     private var allProjects = false
@@ -197,7 +197,12 @@ class JNotePanel internal constructor(
         focusSearchAction.registerCustomShortcutSet(CommonShortcuts.getFind(), this)
         bindListKey(KeyEvent.VK_ENTER, "jnote.goToCode") { detail.goToCodeButton }
         bindListKey(KeyEvent.VK_DELETE, "jnote.delete") { detail.deleteButton }
-        list.addListSelectionListener { if (!it.valueIsAdjusting && !renderingSelection) showDetailOf(list.selectedValue?.summary) }
+        list.addListSelectionListener {
+            if (!it.valueIsAdjusting && !renderingSelection) {
+                showDetailOf(list.selectedValue?.summary)
+                publishSelection()
+            }
+        }
         list.addMouseListener(object : MouseAdapter() {
             override fun mousePressed(e: MouseEvent) = showMenu(e)
             override fun mouseReleased(e: MouseEvent) = showMenu(e)
@@ -536,17 +541,18 @@ class JNotePanel internal constructor(
             showEmptyText()
             val indices = model.items.indices.filter { model.items[it].summary.uid in selectedUids }.toIntArray()
             if (indices.isNotEmpty()) list.selectedIndices = indices
+            project.service<PendingNoteSelection>().peek()?.let { selectAndClear(it) }
         } finally {
             renderingSelection = false
         }
+        publishSelection()
         showDetailOf(list.selectedValue?.summary)
-        project.service<PendingNoteSelection>().peek()?.let { selectAndClear(it) }
     }
 
     private fun onSelectRequested(requested: Project, noteId: Long) {
         if (requested !== project) return
         onEdt {
-            if (state.notes != null) selectAndClear(noteId)
+            if (!disposed && state.notes != null) selectAndClear(noteId)
         }
     }
 
@@ -620,12 +626,13 @@ class JNotePanel internal constructor(
         }
     }
 
-    override fun uiDataSnapshot(sink: DataSink) {
-        sink[SELECTED_NOTES] = list.selectedValuesList.map { it.summary }
+    private fun publishSelection() {
+        selectedNotes.notes = list.selectedValuesList.map { it.summary }
     }
 
     override fun dispose() {
         disposed = true
+        selectedNotes.notes = emptyList()
         searchTimer?.cancel()
         UIUtil.invokeLaterIfNeeded {
             spinner.stop()
