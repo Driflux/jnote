@@ -18,7 +18,6 @@ import com.intellij.util.concurrency.AppExecutorUtil
 import io.github.driflux.jnote.NotesChanged
 import io.github.driflux.jnote.NotesChangedListener
 import io.github.driflux.jnote.anchor.AnchorLines
-import io.github.driflux.jnote.db.Database
 import io.github.driflux.jnote.db.DatabaseClosedException
 import io.github.driflux.jnote.db.DatabaseService
 import io.github.driflux.jnote.db.NoteRepository
@@ -72,22 +71,21 @@ internal class GutterNoteService(private val project: Project) : Disposable, Pre
         if (!disposed) GutterAddNoteAttacher.attach(project, document, this, { disposed }, this)
     }
 
-    internal fun notesCovering(document: Document, line: Int): List<CachedNote> {
-        if (disposed) return emptyList()
-        val file = FileDocumentManager.getInstance().getFile(document) ?: return emptyList()
-        val relPath = AnchorLines.relativePath(project.basePath, file.path) ?: return emptyList()
-        if (!cacheMatchesCurrentDatabase()) return emptyList()
-        val notes = cache.peek(relPath)
-        if (notes.isNullOrEmpty()) return emptyList()
-        return NotePreviewText.covering(track(document, relPath, notes), line + 1)
+    internal fun notesCovering(document: Document, line: Int): PreviewNotes? {
+        if (disposed) return null
+        val file = FileDocumentManager.getInstance().getFile(document) ?: return null
+        val relPath = AnchorLines.relativePath(project.basePath, file.path) ?: return null
+        // DB 전환은 seenDatabase 교체와 캐시 비우기를 이 락 안에서 함께 하므로, 같은 락에서 읽은 노트는 이 DB의 것이다
+        val (seen, notes) = synchronized(this) { seenDatabase to cache.peek(relPath) }
+        val database = seen?.takeIf(::matchesCurrentDatabase)?.database ?: return null
+        if (notes.isNullOrEmpty()) return null
+        val covering = NotePreviewText.covering(positions.sync(document, relPath, database, notes), line + 1)
+        return if (covering.isEmpty()) null else PreviewNotes(database, covering)
     }
 
-    override fun notesAt(document: Document, line: Int): List<CachedNote> = notesCovering(document, line)
+    override fun notesAt(document: Document, line: Int): PreviewNotes? = notesCovering(document, line)
 
-    override fun database(): Database? = synchronized(this) { seenDatabase?.database }
-
-    private fun cacheMatchesCurrentDatabase(): Boolean {
-        val seen = synchronized(this) { seenDatabase } ?: return false
+    private fun matchesCurrentDatabase(seen: DatabaseService.Current): Boolean {
         val now = DatabaseService.getInstance().current()
         return seen.path == now.path && (seen.database == null || seen.database === now.database)
     }

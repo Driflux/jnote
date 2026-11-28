@@ -197,7 +197,7 @@ class NoteLineMarkerProviderTest : BasePlatformTestCase() {
         loadedMarkers()
         val document = myFixture.editor.document
 
-        fun titles(line1: Int) = gutter.notesCovering(document, line1 - 1).map { it.title }
+        fun titles(line1: Int) = gutter.notesCovering(document, line1 - 1)?.notes.orEmpty().map { it.title }
 
         assertEquals(emptyList<String>(), titles(2))
         assertEquals(listOf("range"), titles(3))
@@ -215,18 +215,18 @@ class NoteLineMarkerProviderTest : BasePlatformTestCase() {
 
         com.intellij.openapi.command.WriteCommandAction.runWriteCommandAction(project) { document.insertString(0, "x\ny\n") }
 
-        assertEquals(emptyList<String>(), gutter.notesCovering(document, 4).map { it.title })
-        assertEquals(listOf("range"), gutter.notesCovering(document, 6).map { it.title })
+        assertEquals(emptyList<String>(), gutter.notesCovering(document, 4)?.notes.orEmpty().map { it.title })
+        assertEquals(listOf("range"), gutter.notesCovering(document, 6)?.notes.orEmpty().map { it.title })
     }
 
     fun testNotesCoveringIsEmptyForAFileTheCacheHasNotLoadedYet() {
         openFile("GutterCoveringCold.txt", lines(10))
         note("GutterCoveringCold.txt", 2, 4, "range")
 
-        assertEquals(emptyList<String>(), gutter.notesCovering(myFixture.editor.document, 2).map { it.title })
+        assertNull(gutter.notesCovering(myFixture.editor.document, 2))
         assertTrue("hovering must not start a load", gutter.isIdle)
         loadedMarkers()
-        assertEquals(listOf("range"), gutter.notesCovering(myFixture.editor.document, 2).map { it.title })
+        assertEquals(listOf("range"), gutter.notesCovering(myFixture.editor.document, 2)?.notes.orEmpty().map { it.title })
     }
 
     fun testNotesCoveringIsEmptyOnceTheDatabaseWasSwitchedUntilThePassRefillsTheCache() {
@@ -234,11 +234,13 @@ class NoteLineMarkerProviderTest : BasePlatformTestCase() {
         note("GutterCoveringSwitch.txt", 2, 4, "range")
         loadedMarkers()
         val document = myFixture.editor.document
-        assertEquals(1, gutter.notesCovering(document, 2).size)
+        val found = gutter.notesCovering(document, 2)!!
+        assertEquals(1, found.notes.size)
+        assertSame("the notes come with the database whose cache they were read from", dbService.database, found.database)
 
         dbService.switchTo(dir.resolve("switched.db"))
 
-        assertEquals(emptyList<String>(), gutter.notesCovering(document, 2).map { it.title })
+        assertNull(gutter.notesCovering(document, 2))
         assertTrue(gutter.isIdle)
     }
 

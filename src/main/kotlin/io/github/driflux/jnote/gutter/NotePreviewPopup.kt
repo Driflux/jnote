@@ -12,6 +12,7 @@ import com.intellij.util.ui.JBFont
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
 import io.github.driflux.jnote.JNoteBundle
+import io.github.driflux.jnote.db.Database
 import java.awt.BorderLayout
 import java.awt.Component
 import java.awt.Container
@@ -106,10 +107,10 @@ internal object NotePreviewPanel {
     }
 }
 
-internal class NotePreviewPopup(private val editor: EditorEx, private val actionsFor: () -> PreviewActions?) : PreviewPresenter {
-    override fun show(notes: List<CachedNote>, anchorY: Int, onEntered: () -> Unit, onExited: () -> Unit): PreviewHandle? {
+internal class NotePreviewPopup(private val editor: EditorEx, private val actionsFor: (Database) -> PreviewActions) : PreviewPresenter {
+    override fun show(preview: PreviewNotes, anchorY: Int, onEntered: () -> Unit, onExited: () -> Unit): PreviewHandle? {
         if (editor.isDisposed) return null
-        val actions = actionsFor() ?: return null
+        val actions = actionsFor(preview.database)
         lateinit var popup: JBPopup
         val closing = object : PreviewActions {
             override fun edit(noteId: Long, uid: String) = run { popup.cancel(); actions.edit(noteId, uid) }
@@ -118,7 +119,7 @@ internal class NotePreviewPopup(private val editor: EditorEx, private val action
 
             override fun delete(noteId: Long, uid: String) = run { popup.cancel(); actions.delete(noteId, uid) }
         }
-        val content = NotePreviewPanel.build(notes, closing)
+        val content = NotePreviewPanel.build(preview.notes, closing)
         watchMouse(content, onEntered, onExited)
         popup = JBPopupFactory.getInstance().createComponentPopupBuilder(content, null)
             .setRequestFocus(false)

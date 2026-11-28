@@ -1,10 +1,12 @@
 package io.github.driflux.jnote.gutter
 
+import io.github.driflux.jnote.db.Database
 import io.github.driflux.jnote.model.NoteStatus
 import io.github.driflux.jnote.ui.Cancellable
 import io.github.driflux.jnote.ui.DelayScheduler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -46,16 +48,19 @@ class GutterPreviewControllerTest {
     private var enter: () -> Unit = {}
     private var exit: () -> Unit = {}
     private val notesByLine = mutableMapOf<Int, List<CachedNote>>()
+    private var database = Database(java.nio.file.Path.of("a.db"))
+    private val presented = mutableListOf<PreviewNotes>()
 
     private fun note(id: Long) = CachedNote(id, "u$id", "t$id", "", emptyList(), null, NoteStatus.OK, 1, 1, "")
 
     private val controller = GutterPreviewController(
         scheduler,
-        { notesByLine[it].orEmpty() },
-        { notes, _, onEntered, onExited ->
+        { notesByLine[it]?.let { notes -> PreviewNotes(database, notes) } },
+        { preview, _, onEntered, onExited ->
             enter = onEntered
             exit = onExited
-            FakeHandle().also { shown += notes.map { n -> n.id } to it }
+            presented += preview
+            FakeHandle().also { shown += preview.notes.map { n -> n.id } to it }
         },
     )
 
@@ -220,6 +225,21 @@ class GutterPreviewControllerTest {
         scheduler.advance(GutterPreviewController.SHOW_DELAY_MS)
 
         assertEquals(1, shown.size)
+    }
+
+    @Test
+    fun thePreviewGetsTheNotesTogetherWithTheDatabaseTheyWereReadFromWhenItOpens() {
+        notesByLine[3] = listOf(note(1))
+        controller.hover(3, 40)
+        scheduler.advance(200)
+
+        val switched = Database(java.nio.file.Path.of("b.db"))
+        database = switched
+        notesByLine[3] = listOf(note(2))
+        scheduler.advance(GutterPreviewController.SHOW_DELAY_MS)
+
+        assertSame(switched, presented.single().database)
+        assertEquals(listOf(2L), presented.single().notes.map { it.id })
     }
 
     @Test
