@@ -15,6 +15,7 @@ The request held only the numeric note id. Note ids are reused across databases 
 - The three callers already hold the uid (`CachedNote.uid`, and the uid that `GutterNoteActions.open` checks).
 - `PendingNoteSelection.clear` keeps the value compare from ADR 0154. `AtomicReference.compareAndSet` compares references for `String` as well.
 - A request whose uid is not in the new list waits, as a request for a note outside the list already did. A later render whose list holds that uid selects the note and clears the request, and a newer request replaces it.
+- `NoteSelectRequested.TOPIC` stays an application-level topic. It lets the editor side, for example a gutter icon click, change the Tool Window selection, and each panel ignores a request whose project is not its own.
 - The uid is trusted as the note identity across database files. That is the premise of JSON format v1, whose import upserts by uid (intent.md section 10).
 
 ## Alternatives considered
