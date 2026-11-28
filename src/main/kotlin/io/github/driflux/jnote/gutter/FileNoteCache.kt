@@ -14,7 +14,8 @@ internal class FileNoteCache(
     private val callbackExecutor: Executor = AppExecutorUtil.getAppExecutorService(),
     private val maxFiles: Int = MAX_FILES,
 ) {
-    private class Entry {
+    // replacing: 다른 DB 에서 읽은 항목을 바꾼 새 항목. 첫 결과가 비어 있어도 이전 아이콘과 바를 지우도록 변경으로 알린다
+    private class Entry(var replacing: Boolean = false) {
         var loaded: LoadedNotes? = null
 
         var version = -1
@@ -28,26 +29,27 @@ internal class FileNoteCache(
 
     val isIdle: Boolean get() = inFlight.get() == 0
 
-    fun lookup(relPath: String, database: Database?, onChanged: () -> Unit, onFailed: (Throwable) -> Unit): List<CachedNote>? {
+    fun lookup(relPath: String, database: Database?, onChanged: () -> Unit, onFailed: (Throwable) -> Unit): LoadedNotes? {
         var startVersion = -1
-        val notes: List<CachedNote>?
+        val loaded: LoadedNotes?
         val entry: Entry
         synchronized(lock) {
             if (entries.size >= maxFiles && relPath !in entries) entries.clear()
-            entry = entries.getOrPut(relPath) { Entry() }
-            // 다른 DB 에서 읽은 항목은 없는 것으로 보고 지금 DB 에서 다시 읽는다
-            if (entry.loaded?.database.let { it != null && it !== database }) {
-                entry.loaded = null
-                entry.version = -1
+            val found = entries[relPath]
+            // 다른 DB 에서 읽은 항목은 새 항목으로 바꿔 지금 DB 에서 다시 읽는다. 진행 중이던 옛 로드의 결과는 clear 때처럼 버려진다
+            entry = when {
+                found == null -> Entry().also { entries[relPath] = it }
+                found.loaded?.database.let { it != null && it !== database } -> Entry(replacing = true).also { entries[relPath] = it }
+                else -> found
             }
-            notes = entry.loaded?.notes
+            loaded = entry.loaded
             if (!entry.loading && entry.version != version) {
                 entry.loading = true
                 startVersion = version
             }
         }
         if (startVersion >= 0) load(relPath, entry, startVersion, onChanged, onFailed)
-        return notes
+        return loaded
     }
 
     fun peek(relPath: String): LoadedNotes? = synchronized(lock) { entries[relPath]?.loaded }
@@ -100,7 +102,8 @@ internal class FileNoteCache(
                 entry.version = startVersion
                 entry.loading = false
                 if (error == null) {
-                    changed = entry.loaded?.notes.orEmpty() != loaded?.notes
+                    changed = entry.replacing || entry.loaded?.notes.orEmpty() != loaded?.notes
+                    entry.replacing = false
                     entry.loaded = loaded
                 }
             }

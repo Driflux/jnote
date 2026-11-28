@@ -22,7 +22,7 @@ class FileNoteCacheTest {
 
     private fun note(id: Long, title: String = "t$id") = CachedNote(id, "u$id", title, "", emptyList(), null, NoteStatus.OK, 1, 1, "")
 
-    private fun lookup(path: String, database: Database? = null) = cache.lookup(path, database, onChanged = { changed += path }, onFailed = { failed += it })
+    private fun lookup(path: String, database: Database? = null) = cache.lookup(path, database, onChanged = { changed += path }, onFailed = { failed += it })?.notes
 
     @Test
     fun firstLookupStartsOneLoadAndReturnsNothingYet() {
@@ -77,6 +77,25 @@ class FileNoteCacheTest {
 
         assertEquals(listOf(note(2)), lookup("a", second))
         assertSame(second, cache.peek("a")!!.database)
+    }
+
+    @Test
+    fun aLoadStillRunningForAnotherDatabaseCannotSettleTheReplacedEntry() {
+        val first = Database(java.nio.file.Path.of("a.db"))
+        val second = Database(java.nio.file.Path.of("b.db"))
+        lookup("a", first)
+        loads[0].second.complete(LoadedNotes(first, listOf(note(1))))
+        cache.invalidate()
+        lookup("a", first)
+
+        assertNull(lookup("a", second))
+        assertEquals(3, loads.size)
+        loads[1].second.completeExceptionally(IllegalStateException("database is closed"))
+
+        assertEquals(emptyList<Throwable>(), failed)
+        loads[2].second.complete(LoadedNotes(second, emptyList()))
+        assertEquals(emptyList<CachedNote>(), lookup("a", second))
+        assertEquals("the empty result replacing another database's notes clears the old icons", listOf("a", "a"), changed)
     }
 
     @Test

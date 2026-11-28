@@ -295,7 +295,7 @@ class NotePositionsTest : BasePlatformTestCase() {
 
         writeAndNotify(saved.copy(status = NoteStatus.ORPHAN))
         // 다시 읽은 캐시에 노트가 있으므로 아이콘이 없는 것은 상태 때문이다
-        assertEquals(NoteStatus.ORPHAN, gutter.notesFor(file, "src/TrackOrphan.txt")!!.single().status)
+        assertEquals(NoteStatus.ORPHAN, gutter.notesFor(file, "src/TrackOrphan.txt")!!.notes.single().status)
         assertEquals(emptyList<Int>(), drawnLines())
 
         writeAndNotify(saved.copy(startLine = 9, endLine = 9))

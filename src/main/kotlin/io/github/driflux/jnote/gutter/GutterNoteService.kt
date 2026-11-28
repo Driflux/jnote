@@ -87,15 +87,15 @@ internal class GutterNoteService(private val project: Project) : Disposable, Pre
 
     internal fun isTracking(document: Document): Boolean = positions.isTracking(document)
 
-    fun notesFor(file: VirtualFile, relPath: String): List<CachedNote>? {
+    fun notesFor(file: VirtualFile, relPath: String): LoadedNotes? {
         if (disposed) return null
         val database = discardIfDatabaseChanged()
         return cache.lookup(relPath, database, onChanged = { restart(file) }, onFailed = { failed(file, relPath, it) })
     }
 
-    fun track(document: Document, relPath: String, notes: List<CachedNote>): List<CachedNote> {
-        val database = synchronized(this) { seenDatabase?.database } ?: return notes
-        return positions.sync(document, relPath, database, notes)
+    fun track(document: Document, relPath: String, loaded: LoadedNotes): List<CachedNote> {
+        val database = loaded.database ?: return loaded.notes
+        return positions.sync(document, relPath, database, loaded.notes)
     }
 
     private fun writeBack(document: Document) {

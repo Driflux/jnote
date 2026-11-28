@@ -460,7 +460,7 @@ class NoteLineMarkerProviderTest : BasePlatformTestCase() {
 
         val found = loadedMarkers()
 
-        assertEquals(2, gutter.notesFor(file, "src/GutterA.txt")!!.size)
+        assertEquals(2, gutter.notesFor(file, "src/GutterA.txt")!!.notes.size)
         assertTrue(found.isEmpty())
     }
 
@@ -478,7 +478,7 @@ class NoteLineMarkerProviderTest : BasePlatformTestCase() {
 
         val found = loadedMarkers()
 
-        assertEquals(1, gutter.notesFor(file, "src/GutterA.txt")!!.size)
+        assertEquals(1, gutter.notesFor(file, "src/GutterA.txt")!!.notes.size)
         assertTrue(found.isEmpty())
     }
 
@@ -542,7 +542,7 @@ class NoteLineMarkerProviderTest : BasePlatformTestCase() {
         note("GutterA.txt", 5, 5, "new database")
 
         assertEquals(listOf(5), loadedMarkers().map { lineOf(it) })
-        assertEquals(listOf("new database"), gutter.notesFor(file, "src/GutterA.txt")!!.map { it.title })
+        assertEquals(listOf("new database"), gutter.notesFor(file, "src/GutterA.txt")!!.notes.map { it.title })
     }
 
     fun testALoadFailureIsReportedOnceWithEscapedText() {
@@ -630,7 +630,7 @@ class NoteLineMarkerProviderTest : BasePlatformTestCase() {
         tags.attach(saved.id, tags.getOrCreate("sql").get().id).get()
         loadedMarkers()
 
-        val cached = gutter.notesFor(file, "src/GutterA.txt")!!.single()
+        val cached = gutter.notesFor(file, "src/GutterA.txt")!!.notes.single()
 
         assertEquals(listOf("sql"), cached.tags)
         assertEquals("why", cached.body)
@@ -645,7 +645,7 @@ class NoteLineMarkerProviderTest : BasePlatformTestCase() {
 
         loadedMarkers()
 
-        assertEquals(emptyList<CachedNote>(), gutter.notesFor(file, "src/GutterA.txt"))
+        assertEquals(emptyList<CachedNote>(), gutter.notesFor(file, "src/GutterA.txt")?.notes)
         assertFalse(Files.exists(dir.resolve("never-created.db")))
         assertNull(dbService.openDatabaseOrNull())
     }
