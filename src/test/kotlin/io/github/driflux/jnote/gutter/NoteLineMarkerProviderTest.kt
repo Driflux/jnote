@@ -258,6 +258,22 @@ class NoteLineMarkerProviderTest : BasePlatformTestCase() {
         assertSame("the notes come with the database the load read them from", dbService.database, found!!.database)
     }
 
+    fun testALatePassWithNotesFromTheOldDatabaseDoesNotReplaceTheNewTracking() {
+        val file = openFile("GutterLateTrack.txt", lines(20))
+        note("GutterLateTrack.txt", 5, 5, "old")
+        loadedMarkers()
+        val stale = gutter.notesFor(file, "src/GutterLateTrack.txt")!!
+        dbService.switchTo(dir.resolve("other.db"))
+        note("GutterLateTrack.txt", 8, 8, "new")
+        loadedMarkers()
+        val document = myFixture.editor.document
+
+        assertNull(gutter.track(document, "src/GutterLateTrack.txt", stale))
+        com.intellij.openapi.command.WriteCommandAction.runWriteCommandAction(project) { document.insertString(0, "x\ny\n") }
+
+        assertEquals(listOf("new"), gutter.notesCovering(document, 9)?.notes.orEmpty().map { it.title })
+    }
+
     fun testAMultiLineNoteDrawsABarOverItsRangeAndASingleLineNoteDoesNot() {
         openFile("GutterBars.txt", lines(20))
         note("GutterBars.txt", 3, 7, "range")

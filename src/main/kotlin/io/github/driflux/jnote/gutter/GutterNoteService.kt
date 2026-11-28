@@ -79,7 +79,8 @@ internal class GutterNoteService(private val project: Project) : Disposable, Pre
         val loaded = cache.peek(relPath) ?: return null
         val database = loaded.database?.takeIf { it === DatabaseService.getInstance().current().database } ?: return null
         if (loaded.notes.isEmpty()) return null
-        val covering = NotePreviewText.covering(positions.sync(document, relPath, database, loaded.notes), line + 1)
+        val tracked = syncIfStillSeen(document, relPath, database, loaded.notes) ?: return null
+        val covering = NotePreviewText.covering(tracked, line + 1)
         return if (covering.isEmpty()) null else PreviewNotes(database, covering)
     }
 
@@ -93,10 +94,18 @@ internal class GutterNoteService(private val project: Project) : Disposable, Pre
         return cache.lookup(relPath, database, onChanged = { restart(file) }, onFailed = { failed(file, relPath, it) })
     }
 
-    fun track(document: Document, relPath: String, loaded: LoadedNotes): List<CachedNote> {
+    /** 다른 DB 를 기록한 패스가 그 사이 지나갔으면 null. 늦은 패스는 아이콘도 바도 그리지 않는다. */
+    fun track(document: Document, relPath: String, loaded: LoadedNotes): List<CachedNote>? {
         val database = loaded.database ?: return loaded.notes
-        return positions.sync(document, relPath, database, loaded.notes)
+        return syncIfStillSeen(document, relPath, database, loaded.notes)
     }
+
+    // discardIfDatabaseChanged 가 전환을 기록하고 추적을 비우는 락에서 확인해, 전환 전에 읽은 늦은 결과가 새 DB 의 추적을 덮지 않게 한다
+    private fun syncIfStillSeen(document: Document, relPath: String, database: Database, notes: List<CachedNote>): List<CachedNote>? =
+        synchronized(this) {
+            val seen = seenDatabase?.database
+            if (seen != null && seen !== database) null else positions.sync(document, relPath, database, notes)
+        }
 
     private fun writeBack(document: Document) {
         val writeBack = positions.writeBackFor(document) ?: return

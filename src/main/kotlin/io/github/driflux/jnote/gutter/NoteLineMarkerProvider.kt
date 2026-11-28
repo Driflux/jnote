@@ -50,7 +50,7 @@ class NoteLineMarkerProvider : LineMarkerProviderDescriptor(), DumbAware {
         }
         val document = PsiDocumentManager.getInstance(project).getCachedDocument(file) ?: return
         project.service<OpenValidationService>().validateOncePerOpen(document, relPath)
-        val tracked = gutterService.track(document, relPath, loaded)
+        val tracked = gutterService.track(document, relPath, loaded) ?: return
         gutterService.rangeBars.update(document, RangeBarSpec.of(tracked))
         val targets = GutterLines.group(tracked).mapNotNull { target(it, document) }
         if (targets.isEmpty()) return
