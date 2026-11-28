@@ -3,9 +3,9 @@ package io.github.driflux.jnote.ui
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.ActionPlaces
 import com.intellij.openapi.actionSystem.AnActionEvent
-import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.actionSystem.Presentation
-import com.intellij.openapi.actionSystem.impl.SimpleDataContext
+import com.intellij.ide.DataManager
+import com.intellij.ide.impl.HeadlessDataManager
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.keymap.KeymapManager
 import com.intellij.openapi.keymap.KeymapUtil
@@ -19,6 +19,7 @@ import com.intellij.ui.SimpleColoredComponent
 import io.github.driflux.jnote.JNoteBundle
 import io.github.driflux.jnote.NotesChanged
 import io.github.driflux.jnote.ai.ExportSelectedNotesAction
+import io.github.driflux.jnote.ai.SelectedNotes
 import io.github.driflux.jnote.db.DatabasePaths
 import io.github.driflux.jnote.db.DatabaseService
 import io.github.driflux.jnote.db.NoteRepository
@@ -120,25 +121,40 @@ class JNoteToolWindowTest : BasePlatformTestCase() {
         val panel = newPanel()
         awaitUntil("list loaded") { panel.list.model.size == 1 }
         myFixture.configureByText("A.txt", "text")
+        HeadlessDataManager.fallbackToProductionDataManager(testRootDisposable)
+        val registered = ActionManager.getInstance().getAction("JNote.ExportSelectedNotes")
         val started = mutableListOf<Set<String>?>()
-        val action = ExportSelectedNotesAction({ dir.resolve("out.json") }, { _, _, uids -> started += uids })
-        val fromEditor = {
-            val context = SimpleDataContext.builder()
-                .add(CommonDataKeys.PROJECT, project)
-                .add(CommonDataKeys.EDITOR, myFixture.editor)
-                .build()
-            AnActionEvent.createFromDataContext(ActionPlaces.MAIN_MENU, Presentation(), context).also(action::update)
+        val recording = ExportSelectedNotesAction({ dir.resolve("out.json") }, { _, _, uids -> started += uids })
+        val fromEditor = { action: com.intellij.openapi.actionSystem.AnAction ->
+            val context = DataManager.getInstance().getDataContext(myFixture.editor.contentComponent)
+            AnActionEvent.createFromDataContext(ActionPlaces.MAIN_MENU, Presentation(), context).also { action.update(it) }
         }
-        assertFalse(fromEditor().presentation.isEnabled)
+        assertSame(project, fromEditor(registered).project)
+        assertFalse(fromEditor(registered).presentation.isEnabled)
 
         panel.list.selectedIndex = 0
 
-        assertTrue(fromEditor().presentation.isEnabled)
-        action.actionPerformed(fromEditor())
+        assertTrue(fromEditor(registered).presentation.isEnabled)
+        recording.actionPerformed(fromEditor(recording))
         assertEquals(listOf<Set<String>?>(setOf(note.uid)), started)
 
         Disposer.dispose(panel)
-        assertFalse("a closed list leaves no selection behind", fromEditor().presentation.isEnabled)
+        assertFalse("a closed list leaves no selection behind", fromEditor(registered).presentation.isEnabled)
+    }
+
+    fun testSelectionKeptForExportDropsNotesGoneAfterAReload() {
+        val gone = repo.create(NewNote.free("gone")).get()
+        val kept = repo.create(NewNote.free("kept")).get()
+        val panel = newPanel()
+        awaitUntil("list loaded") { panel.list.model.size == 2 }
+        panel.list.setSelectionInterval(0, 1)
+        assertEquals(setOf(gone.uid, kept.uid), project.service<SelectedNotes>().notes.map { it.uid }.toSet())
+
+        repo.delete(gone.id).get()
+        panel.reload()
+        awaitUntil("reloaded") { panel.list.model.size == 1 }
+
+        assertEquals(listOf(kept.uid), project.service<SelectedNotes>().notes.map { it.uid })
     }
 
     fun testPanelListsCurrentProjectAndGlobalNotesMostRecentFirst() {

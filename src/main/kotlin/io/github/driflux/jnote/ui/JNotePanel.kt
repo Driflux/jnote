@@ -197,8 +197,12 @@ class JNotePanel internal constructor(
         focusSearchAction.registerCustomShortcutSet(CommonShortcuts.getFind(), this)
         bindListKey(KeyEvent.VK_ENTER, "jnote.goToCode") { detail.goToCodeButton }
         bindListKey(KeyEvent.VK_DELETE, "jnote.delete") { detail.deleteButton }
-        list.addListSelectionListener { if (!it.valueIsAdjusting && !renderingSelection) showDetailOf(list.selectedValue?.summary) }
-        list.addListSelectionListener { if (!it.valueIsAdjusting) selectedNotes.notes = list.selectedValuesList.map { row -> row.summary } }
+        list.addListSelectionListener {
+            if (!it.valueIsAdjusting && !renderingSelection) {
+                showDetailOf(list.selectedValue?.summary)
+                publishSelection()
+            }
+        }
         list.addMouseListener(object : MouseAdapter() {
             override fun mousePressed(e: MouseEvent) = showMenu(e)
             override fun mouseReleased(e: MouseEvent) = showMenu(e)
@@ -540,6 +544,8 @@ class JNotePanel internal constructor(
         } finally {
             renderingSelection = false
         }
+        // 다시 그리는 동안의 빈 선택이 백그라운드의 메뉴 갱신에 보이지 않도록, 선택을 되살린 뒤에 한 번만 알린다
+        publishSelection()
         showDetailOf(list.selectedValue?.summary)
         project.service<PendingNoteSelection>().peek()?.let { selectAndClear(it) }
     }
@@ -619,6 +625,10 @@ class JNotePanel internal constructor(
         } else {
             JNoteBundle.message("toolWindow.empty.hint", action, shortcut)
         }
+    }
+
+    private fun publishSelection() {
+        selectedNotes.notes = list.selectedValuesList.map { it.summary }
     }
 
     override fun dispose() {
