@@ -200,10 +200,6 @@ class DbPathSwitcherTest : BasePlatformTestCase() {
         assertEquals(current.toString(), settings.state.dbPath)
     }
 
-    /**
-     * [database]에서 [target]으로 내보내되, 확인과 이동 사이에서 [plan]을 실행하고 그 전환의 예외를 돌려준다.
-     * 전환이 이 경로 잠금을 기다리기 시작하거나 경로를 바꾼 것을 본 뒤에 이동한다.
-     */
     private fun exportWhileSwitching(database: Database, target: Path, plan: DbPathChange.Plan): Throwable? {
         var failure: Throwable? = null
         val switching = Thread {
@@ -236,6 +232,31 @@ class DbPathSwitcherTest : BasePlatformTestCase() {
             check(System.nanoTime() < deadline) { "the switch neither waited for the export nor changed the path" }
             Thread.sleep(1)
         }
+    }
+
+    fun testSwitchCancelledWhileWaitingForThePathLockDoesNotProbeTheTarget() {
+        val other = dir.resolve("other.db")
+        Files.writeString(other, "{}")
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+        var failure: Throwable? = null
+        val switching = Thread {
+            try {
+                run(DbPathChange.Plan.SwitchToExisting(other)) { if (cancelled.get()) throw CancellationException() }
+            } catch (e: Throwable) {
+                failure = e
+            }
+        }
+        service.withActivePath { active ->
+            switching.start()
+            awaitWaiterOrPathChange(active)
+            cancelled.set(true)
+        }
+        switching.join(20_000)
+        assertFalse("switch did not finish", switching.isAlive)
+
+        assertTrue(failure.toString(), failure is CancellationException)
+        assertEquals(current, service.currentPath())
+        assertEquals(current.toString(), settings.state.dbPath)
     }
 
     fun testSwitchToExistingWorksWhenTheCurrentDatabaseCannotBeOpened() {

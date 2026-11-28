@@ -19,14 +19,13 @@ object DbPathSwitcher {
     ) {
         val (target: Path, retired: Database?) = when (plan) {
             is DbPathChange.Plan.CopyThenSwitch -> plan.target to swap(service) { current ->
-                // 내보내기의 확인과 이동이 새 파일을 덮어쓰거나 그 사이에 끼지 않도록, 옮기기부터 전환까지 경로 잠금 안에서 한다
                 DatabaseCopier.copy(current.path, plan.target, current.database, checkCancelled, { block -> service.withActivePath { block() } }) {
                     service.replace(current, plan.target)
                 }
             }
             is DbPathChange.Plan.SwitchToExisting -> plan.target to swap(service) { current ->
-                // 내보내기는 활성 경로 확인부터 파일 이동까지 이 잠금 안에서 하므로, 대상 확인과 전환도 잠금 안에서 한다
                 service.withActivePath {
+                    checkCancelled()
                     requireUsable(plan.target)
                     checkCancelled()
                     service.replace(current, plan.target)
