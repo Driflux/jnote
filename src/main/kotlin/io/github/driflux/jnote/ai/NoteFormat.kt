@@ -12,7 +12,12 @@ data class FormatNote(
     val aiSource: String? = null,
     val sourceUrl: String? = null,
     val prompt: String? = null,
+    val baseUpdatedAt: Long? = null,
 ) {
+    init {
+        require(baseUpdatedAt == null || uid != null) { "base_updated_at needs a uid" }
+    }
+
     val kind: NoteKind get() = if (anchor == null) NoteKind.FREE else NoteKind.CODE
 }
 

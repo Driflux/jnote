@@ -37,6 +37,32 @@ class ImportMessagesTest : BasePlatformTestCase() {
         assertEquals(JNoteBundle.message("dialog.importPreview.summary", 1, 4, 1, 2), ImportMessages.summary(plan, 2))
     }
 
+    fun testConflictsAreListedAsSkippedAndCountedInTheSummaryAndTheNotification() {
+        val plan = ImportPlan(
+            listOf(
+                PlannedItem.Conflict(FormatNote(uid = "gone", title = "deleted one", baseUpdatedAt = 1), null),
+                update("plain", false, false),
+                PlannedItem.Conflict(FormatNote(uid = "<u>", title = "<edited>", baseUpdatedAt = 1), existing),
+            ),
+        )
+
+        assertEquals(
+            listOf(
+                JNoteBundle.message("dialog.importPreview.row.updated", "plain"),
+                JNoteBundle.message("dialog.importPreview.row.conflict.deleted", "deleted one"),
+                JNoteBundle.message("dialog.importPreview.row.conflict.changed", "<edited>"),
+            ),
+            ImportMessages.rows(plan),
+        )
+        assertEquals(JNoteBundle.message("dialog.importPreview.summary", 0, 1, 0, 3), ImportMessages.summary(plan, 1))
+
+        val text = ImportMessages.problemList(listOf(ImportProblem.Unreadable("d", "why")), plan.conflicts)
+        assertTrue(text, text.startsWith(JNoteBundle.message("notification.import.skipped", 3)))
+        assertTrue(text, text.contains(JNoteBundle.message("import.problem.conflict.deleted", "gone", "deleted one")))
+        assertTrue(text, text.contains(ImportMessages.escape(JNoteBundle.message("import.problem.conflict.changed", "<u>", "<edited>"))))
+        assertFalse(text, text.contains("<edited>"))
+    }
+
     fun testEveryProblemHasAMessage() {
         val problems = DocumentError.entries.map { ImportProblem.Rejected("d", it) } +
             FieldProblem.entries.map { ImportProblem.Skipped("d", SkippedItem(0, null, "title", it)) } +

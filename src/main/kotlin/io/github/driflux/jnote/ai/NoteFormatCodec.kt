@@ -108,6 +108,8 @@ object NoteFormatCodec {
         }
         val title = requiredString(obj, "title")
         if (title.isBlank()) throw ItemProblem("title", FieldProblem.INVALID)
+        val baseUpdatedAt = readBaseUpdatedAt(obj)
+        if (baseUpdatedAt != null && uid == null) throw ItemProblem("base_updated_at", FieldProblem.INVALID)
         val anchorElement = obj.get("anchor")?.takeUnless { it.isJsonNull }
         val anchor = when {
             kind == NoteKind.CODE && anchorElement == null -> throw ItemProblem("anchor", FieldProblem.MISSING)
@@ -124,7 +126,16 @@ object NoteFormatCodec {
             aiSource = optionalString(obj, "ai_source"),
             sourceUrl = optionalString(obj, "source_url"),
             prompt = optionalString(obj, "prompt"),
+            baseUpdatedAt = baseUpdatedAt,
         )
+    }
+
+    private fun readBaseUpdatedAt(obj: JsonObject): Long? {
+        val element = obj.get("base_updated_at")?.takeUnless { it.isJsonNull } ?: return null
+        val millis = if (element.isJsonPrimitive && element.asJsonPrimitive.isNumber) element.asString.toLongOrNull() else null
+        if (millis == null) throw ItemProblem("base_updated_at", FieldProblem.WRONG_TYPE)
+        if (millis < 0) throw ItemProblem("base_updated_at", FieldProblem.INVALID)
+        return millis
     }
 
     private fun readAnchor(element: JsonElement): FormatAnchor {

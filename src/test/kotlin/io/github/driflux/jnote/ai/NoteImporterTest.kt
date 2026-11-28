@@ -320,6 +320,137 @@ class NoteImporterTest {
         assertEquals(ImportResult(0, 1, 0), importer.apply(plan).get())
     }
 
+    @Test fun anUpdateBuiltFromTheStoredRevisionIsApplied() {
+        val existing = existingCode()
+        now = 9_000
+
+        val result = importer.importNow(listOf(sameAs(existing, listOf("keep")).copy(title = "retitled", baseUpdatedAt = existing.updatedAt))).get()
+
+        assertEquals(ImportResult(0, 1, 0), result)
+        assertEquals("retitled", notes.get(existing.id).get()!!.title)
+    }
+
+    @Test fun anUpdateBuiltBeforeAnEditIsSkippedAndTheRestIsImported() {
+        val existing = existingCode()
+        val base = existing.updatedAt
+        now = 2_000
+        notes.update(existing.copy(body = "edited in the IDE")).get()
+        now = 9_000
+
+        val plan = importer.plan(
+            listOf(
+                sameAs(existing, listOf("keep")).copy(title = "from an old row", baseUpdatedAt = base),
+                FormatNote(uid = null, title = "new one"),
+            ),
+        ).get()
+
+        assertEquals("edited in the IDE", plan.conflicts.single().current!!.body)
+        assertEquals(ImportResult(1, 0, 0), importer.apply(plan).get())
+        val kept = notes.get(existing.id).get()!!
+        assertEquals("old" to "edited in the IDE", kept.title to kept.body)
+        assertEquals(2_000L, kept.updatedAt)
+        assertEquals(listOf("drop", "keep"), tagsOf(kept).sorted())
+    }
+
+    @Test fun anUpdateForADeletedNoteDoesNotRecreateIt() {
+        val existing = notes.create(NewNote.free("gone")).get()
+        notes.delete(existing.id).get()
+
+        val plan = importer.plan(listOf(FormatNote(uid = existing.uid, title = "gone", baseUpdatedAt = existing.updatedAt))).get()
+
+        assertEquals(listOf<Note?>(null), plan.conflicts.map { it.current })
+        assertEquals(ImportResult(0, 0, 0), importer.apply(plan).get())
+        assertEquals(emptyList<Note>(), all())
+    }
+
+    @Test fun aNoteEditedAfterThePreviewStopsTheImportAndThenIsSkipped() {
+        val existing = notes.create(NewNote.free("plain")).get()
+        val plan = importer.plan(listOf(FormatNote(uid = existing.uid, title = "retitled", baseUpdatedAt = existing.updatedAt))).get()
+        assertEquals(1, plan.updates.size)
+        now = 2_000
+        notes.update(existing.copy(title = "edited meanwhile")).get()
+
+        try {
+            importer.apply(plan).get()
+            fail("expected PlanOutdatedException")
+        } catch (e: ExecutionException) {
+            assertTrue(e.cause is PlanOutdatedException)
+        }
+
+        val again = importer.plan(plan.items.map { it.note }).get()
+        assertEquals(1, again.conflicts.size)
+        assertEquals(ImportResult(0, 0, 0), importer.apply(again).get())
+        assertEquals("edited meanwhile", notes.get(existing.id).get()!!.title)
+    }
+
+    @Test fun aNoteRestoredAfterThePreviewStopsTheImportAndThenIsUpdated() {
+        val existing = notes.create(NewNote.free("plain")).get()
+        notes.delete(existing.id).get()
+        val plan = importer.plan(listOf(FormatNote(uid = existing.uid, title = "retitled", baseUpdatedAt = existing.updatedAt))).get()
+        assertEquals(1, plan.conflicts.size)
+        notes.restore(existing, emptyList()).get()
+
+        try {
+            importer.apply(plan).get()
+            fail("expected PlanOutdatedException")
+        } catch (e: ExecutionException) {
+            assertTrue(e.cause is PlanOutdatedException)
+        }
+
+        val again = importer.plan(plan.items.map { it.note }).get()
+        assertEquals(ImportResult(0, 1, 0), importer.apply(again).get())
+        assertEquals("retitled", notes.get(existing.id).get()!!.title)
+    }
+
+    @Test fun aConflictWhoseNoteIsDeletedAfterThePreviewStopsTheImport() {
+        val edited = notes.create(NewNote.free("edited")).get()
+        val other = notes.create(NewNote.free("other")).get()
+        now = 2_000
+        notes.update(edited.copy(body = "meanwhile")).get()
+        val plan = importer.plan(
+            listOf(
+                FormatNote(uid = edited.uid, title = "stale", baseUpdatedAt = edited.updatedAt),
+                FormatNote(uid = other.uid, title = "retitled", baseUpdatedAt = other.updatedAt),
+            ),
+        ).get()
+        assertEquals(listOf(false), plan.conflicts.map { it.current == null })
+        notes.delete(edited.id).get()
+
+        try {
+            importer.apply(plan).get()
+            fail("expected PlanOutdatedException")
+        } catch (e: ExecutionException) {
+            assertTrue(e.cause is PlanOutdatedException)
+        }
+        assertEquals("other", notes.get(other.id).get()!!.title)
+
+        val again = importer.plan(plan.items.map { it.note }).get()
+        assertEquals(listOf(true), again.conflicts.map { it.current == null })
+        assertEquals(ImportResult(0, 1, 0), importer.apply(again).get())
+        assertEquals(listOf("retitled"), all().map { it.title })
+    }
+
+    @Test fun aDocumentWrittenBeforeBaseUpdatedAtExistedStillUpsertsByUid() {
+        val existing = notes.create(NewNote.free("exported")).get()
+        now = 2_000
+        notes.update(existing.copy(body = "edited after the export")).get()
+        val legacy = """
+            {
+              "format_version": 1,
+              "notes": [
+                {"uid": "${existing.uid}", "kind": "FREE", "title": "from the old file", "body": "old", "tags": [],
+                 "status": "OK", "created_at": "2026-11-20T08:15:00Z", "updated_at": "2026-11-21T10:02:41Z"},
+                {"uid": "unknown-uid", "kind": "FREE", "title": "made from the old file"}
+              ]
+            }
+        """.trimIndent()
+        val decoded = NoteFormatCodec.decode(legacy) as DecodeResult.Decoded
+        assertEquals(emptyList<SkippedItem>(), decoded.skipped)
+
+        assertEquals(ImportResult(1, 1, 0), importer.importNow(decoded.notes).get())
+        assertEquals(listOf("from the old file", "made from the old file"), all().map { it.title }.sorted())
+    }
+
     @Test fun importsAreSearchableAndOldTextIsNot() {
         val existing = notes.create(NewNote.free("original wording")).get()
         importer.importNow(listOf(FormatNote(uid = existing.uid, title = "replacement text"), FormatNote(uid = null, title = "brand new entry"))).get()

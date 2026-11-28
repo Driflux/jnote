@@ -35,6 +35,7 @@ Write standard JSON and output exactly one object. The parser rejects comments, 
 | `ai_source` | string | no | Who wrote the note, free text such as `"Claude"`, `"ChatGPT"`, `"Gemini"`. |
 | `source_url` | string | no | Link to the conversation or page the note came from. |
 | `prompt` | string | no | The question or prompt that produced the note. It is searchable. |
+| `base_updated_at` | integer | no | Only with `uid`. The `updated_at` of the note you built this update from, in epoch milliseconds, exactly as `v_notes_export` shows it. JNote applies the item only while the stored note still has this `updated_at`. See Import rules. |
 
 ## Anchor
 
@@ -59,7 +60,7 @@ Export also writes these for people reading the file. Import ignores them.
 | Field | Meaning |
 |---|---|
 | `status` | `OK`, `APPROX` (approximate location), `ORPHAN` (code not found), or `NEEDS_RELOCATE`. A new code note always starts as `OK`. |
-| `created_at`, `updated_at` | ISO-8601 UTC times. JNote sets them itself. |
+| `created_at`, `updated_at` | ISO-8601 UTC times. JNote sets them itself. Import does not compare this `updated_at` with anything; only `base_updated_at` does that. |
 
 Export writes `repo_url` as `https://` plus the project key, such as `https://github.com/org/repo`. JNote keeps only the normalized key, so this is an equivalent spelling of the repository, not necessarily the origin URL you cloned with. When that spelling would not read back as the same key (a project without a remote origin, or an unusual key), export writes `project_path` instead.
 
@@ -74,6 +75,7 @@ Export writes `repo_url` as `https://` plus the project key, such as `https://gi
 - **Always send the whole note. Fields you leave out are cleared.** An update replaces every field with the item's values: a missing `body` becomes empty, missing `tags` remove all tags, missing `ai_source`, `source_url`, or `prompt` become empty. To change one field, start from the full note (an export or a row of `v_notes_export`) and send all of it back.
 - An update that keeps the same project, `path`, `start_line`, and `end_line` keeps the note's location status. An update that changes any of them marks the location `OK`. Changing only `class_name` or `snapshot` keeps the status.
 - **Import never deletes notes.** Leaving a note out of a document does nothing to it.
+- **`base_updated_at` guards an update against newer changes.** When an item has it and the stored note with its `uid` has a different `updated_at`, or no note has that `uid`, the item is skipped and reported, so an update built from an old row neither overwrites a newer edit nor brings a deleted note back. The rest of the document is imported. An item without `base_updated_at` follows the plain rules above. Put it on every update you build from a `v_notes_export` row. Renaming or deleting a tag in the tag dictionary and JNote moving a note's lines to follow the code do not change `updated_at`, so they are not caught.
 - **Invalid items are skipped, valid ones are imported.** JNote reports each skipped item's position, `uid`, field, and problem (missing, wrong type, or invalid value) in one notification.
 - Two items with the same `uid` in one document are both skipped.
 - Nothing is written until a person reviews the preview (new notes, updated notes, and their titles) and clicks Apply. A backup `jnote.pre-import.bak` is made right before applying.
@@ -99,8 +101,9 @@ A row is flat, a note is not. To send a row back as an update:
 | `anchor.project_path` | `project` (CODE only) |
 | `anchor.path` | `rel_path` |
 | `anchor.start_line`, `anchor.end_line`, `anchor.class_name`, `anchor.snapshot` | `start_line`, `end_line`, `class_name`, `snapshot` |
+| `base_updated_at` | `updated_at` |
 
-A FREE row has `NULL` anchor columns and gets no `anchor`. `status`, `created_at`, and `updated_at` are not needed.
+A FREE row has `NULL` anchor columns and gets no `anchor`. `status` and `created_at` are not needed.
 
 ## Examples
 
@@ -181,7 +184,7 @@ Start from the exported note, change what you need, and send the whole note back
 
 ### Retagging a note read from `v_notes_export`
 
-The row `uid = 0b6f7f0e-...`, `kind = CODE`, `project = github.com/acme/shop`, `tags = payments,retry` (other columns as in the example above) becomes the note below, with `"incident"` added. Every column is carried over, because fields left out are cleared.
+The row `uid = 0b6f7f0e-...`, `kind = CODE`, `project = github.com/acme/shop`, `tags = payments,retry`, `updated_at = 1795254161000` (other columns as in the example above) becomes the note below, with `"incident"` added. Every column is carried over, because fields left out are cleared, and `updated_at` becomes `base_updated_at`, so the update is skipped if the note's `updated_at` changes, or the note is gone, before it is applied.
 
 ```json
 {
@@ -202,7 +205,8 @@ The row `uid = 0b6f7f0e-...`, `kind = CODE`, `project = github.com/acme/shop`, `
         "snapshot": "fun delayFor(attempt: Int): Duration {\n    val base = 200.milliseconds\n    return base * 2.0.pow(attempt).toInt()\n}"
       },
       "ai_source": "Claude",
-      "prompt": "Why does Retry use exponential backoff?"
+      "prompt": "Why does Retry use exponential backoff?",
+      "base_updated_at": 1795254161000
     }
   ]
 }
@@ -217,7 +221,7 @@ The row `uid = 0b6f7f0e-...`, `kind = CODE`, `project = github.com/acme/shop`, `
 
 ### For a coding agent with a shell
 
-> Save the following as a JNote note. Run `git config --get remote.origin.url` for `repo_url` (if it prints nothing or a local path, use the absolute path of the folder opened in the IDE as `project_path` instead, and if the URL has credentials, drop them), use the file path relative to the folder opened in the IDE (usually the repository root), and copy the exact text of the lines into `snapshot`. Write one JNote JSON format v1 document (see docs/ai-format.md) to `~/.jnote/inbox/<date>-<topic>.json` and do not touch `~/.jnote/jnote.db`. When updating an existing note, read it from `v_notes_export` first and always send the whole note; fields you leave out are cleared.
+> Save the following as a JNote note. Run `git config --get remote.origin.url` for `repo_url` (if it prints nothing or a local path, use the absolute path of the folder opened in the IDE as `project_path` instead, and if the URL has credentials, drop them), use the file path relative to the folder opened in the IDE (usually the repository root), and copy the exact text of the lines into `snapshot`. Write one JNote JSON format v1 document (see docs/ai-format.md) to `~/.jnote/inbox/<date>-<topic>.json` and do not touch `~/.jnote/jnote.db`. When updating an existing note, read it from `v_notes_export` first, always send the whole note (fields you leave out are cleared), and put the row's `updated_at` in `base_updated_at`.
 
 ## Validation reference
 
@@ -237,6 +241,7 @@ When an item is skipped, the notification names the field and one of these probl
 | `anchor.path` | absent | not a string | blank, absolute, or contains `..` |
 | `anchor.start_line`, `anchor.end_line` | absent | not an integer | below 1, or `end_line` before `start_line` |
 | `anchor.class_name`, `anchor.snapshot` | | not a string | |
+| `base_updated_at` | | not an integer | below 0, or given without `uid` |
 
 ## Versioning
 

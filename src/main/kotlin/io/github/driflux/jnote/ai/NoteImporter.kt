@@ -28,12 +28,19 @@ sealed interface PlannedItem {
     data class Update(override val note: FormatNote, val existing: Note, val emptiedBody: Boolean, val emptiedTags: Boolean) : PlannedItem
 
     data class Unchanged(override val note: FormatNote, val existing: Note) : PlannedItem
+
+    data class Conflict(override val note: FormatNote, val current: Note?) : PlannedItem {
+        init {
+            requireNotNull(note.baseUpdatedAt) { "a conflict needs base_updated_at" }
+        }
+    }
 }
 
 data class ImportPlan(val items: List<PlannedItem>, val skippedDuplicates: List<FormatNote> = emptyList()) {
     val creates: List<PlannedItem.Create> get() = items.filterIsInstance<PlannedItem.Create>()
     val updates: List<PlannedItem.Update> get() = items.filterIsInstance<PlannedItem.Update>()
     val unchanged: List<PlannedItem.Unchanged> get() = items.filterIsInstance<PlannedItem.Unchanged>()
+    val conflicts: List<PlannedItem.Conflict> get() = items.filterIsInstance<PlannedItem.Conflict>()
 }
 
 data class ImportResult(val created: Int, val updated: Int, val unchanged: Int)
@@ -98,6 +105,7 @@ class NoteImporter(
                 checkCanceled()
                 val item = classify(c, planned.note)
                 if (item is PlannedItem.Update && (planned is PlannedItem.Unchanged || item.emptiesMoreThan(planned))) throw PlanOutdatedException()
+                if (item.conflictKind() != planned.conflictKind()) throw PlanOutdatedException()
                 item
             }
             backup(c, checkCanceled)
@@ -117,6 +125,7 @@ class NoteImporter(
                         updated++
                     }
                     is PlannedItem.Unchanged -> unchanged++
+                    is PlannedItem.Conflict -> Unit
                 }
             }
             checkCanceled()
@@ -178,13 +187,17 @@ class NoteImporter(
         }
     }
 
+    private fun PlannedItem.conflictKind(): Boolean? = (this as? PlannedItem.Conflict)?.let { it.current == null }
+
     private fun PlannedItem.Update.emptiesMoreThan(planned: PlannedItem): Boolean {
         val seen = planned as? PlannedItem.Update
         return (emptiedBody && seen?.emptiedBody != true) || (emptiedTags && seen?.emptiedTags != true)
     }
 
     private fun classify(c: Connection, note: FormatNote): PlannedItem {
-        val existing = note.uid?.let { findByUid(c, it) } ?: return PlannedItem.Create(note)
+        val found = note.uid?.let { findByUid(c, it) }
+        if (note.baseUpdatedAt != null && found?.updatedAt != note.baseUpdatedAt) return PlannedItem.Conflict(note, found)
+        val existing = found ?: return PlannedItem.Create(note)
         val existingTags = tagNames(c, existing.id)
         if (sameContent(existing, existingTags, note)) return PlannedItem.Unchanged(note, existing)
         return PlannedItem.Update(
