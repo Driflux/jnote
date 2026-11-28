@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-29
 - Issue: #144
-- PR: #TBD
+- PR: #157
 
 ## Context
 ADR 0057 (PR #85) made `DatabaseService.dispose()` close the old database on a pooled thread through `closeAndLog`, which logs a failed or timed-out close as a warning instead of losing it. The tests for a timed-out and a failing close called `closeAndLog` directly. If `dispose()` went back to calling `old.close()` on the pooled thread, the exception would be lost again and every test would still pass. Forcing a close failure through `dispose()` needs a seam: the real close timeout is 10 s, and the service creates its `Database` itself.
