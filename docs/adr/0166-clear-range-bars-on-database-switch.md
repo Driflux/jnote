@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-29
 - Issue: #166
-- PR: #PR_NUMBER
+- PR: #168
 
 ## Context
 Switching the database in the settings neither publishes `NotesChanged` nor restarts the daemon. The next marker pass calls `GutterNoteService.notesFor`, whose `discardIfDatabaseChanged` sees the new database and clears the file cache and the position tracking. That pass gets `null` (the new entry is still loading) and returns early: it drops the note icons but leaves the range bars, because `RangeBars` keeps what the last update asked for. When the load finishes with an empty list, `FileNoteCache.finish` compares it with the empty list of the fresh entry, sees no change, and does not restart the daemon. So in a database that has no notes for the open file, the old database's bars stay until some unrelated pass (an edit, for example) runs the empty branch of `NoteLineMarkerProvider`.
