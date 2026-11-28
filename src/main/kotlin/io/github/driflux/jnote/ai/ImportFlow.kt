@@ -173,6 +173,16 @@ class ImportFlow(
 
     private fun failed(error: Throwable) {
         if (error is ProcessCanceledException) return
+        val explained = when (error) {
+            is BackupInTheWayException -> "notification.import.backupInTheWay.content" to error.path
+            is BackupJournalInTheWayException -> "notification.import.backupJournal.content" to error.path
+            else -> null
+        }
+        if (explained != null) {
+            val (key, path) = explained
+            notify("notification.import.failed.title", JNoteBundle.message(key, ImportMessages.escape(path.toString())), NotificationType.ERROR)
+            return
+        }
         val reason = ImportMessages.escape(error.message ?: error.javaClass.simpleName)
         notify("notification.import.failed.title", JNoteBundle.message("notification.import.failed.content", reason), NotificationType.ERROR)
     }

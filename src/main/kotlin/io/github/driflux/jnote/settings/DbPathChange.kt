@@ -1,6 +1,7 @@
 package io.github.driflux.jnote.settings
 
 import com.intellij.openapi.diagnostic.thisLogger
+import io.github.driflux.jnote.ai.BACKUP_SUFFIX
 import io.github.driflux.jnote.db.Migrations
 import org.sqlite.JDBC
 import java.nio.file.Files
@@ -17,6 +18,7 @@ object DbPathChange {
         NOT_SQLITE("settings.dbPath.invalid.notSqlite"),
         NOT_JNOTE("settings.dbPath.invalid.notJNote"),
         HAS_JOURNAL("settings.dbPath.invalid.hasJournal"),
+        RESERVED_NAME("settings.dbPath.invalid.reservedName"),
     }
 
     sealed interface Plan {
@@ -32,11 +34,13 @@ object DbPathChange {
     fun plan(current: Path, requested: Path): Plan {
         if (!requested.isAbsolute) return Plan.Invalid(Reason.NOT_ABSOLUTE)
         val target = requested.normalize()
+        if (isReserved(target)) return Plan.Invalid(Reason.RESERVED_NAME)
         if (Files.isDirectory(target)) return Plan.Invalid(Reason.IS_DIRECTORY)
         if (canonical(current) == canonical(target)) return Plan.NoChange
 
         if (Files.exists(target)) {
             if (!Files.isRegularFile(target) || !Files.isWritable(target)) return Plan.Invalid(Reason.NOT_WRITABLE)
+            if (isReserved(target.toRealPath())) return Plan.Invalid(Reason.RESERVED_NAME)
             return existingFileProblem(target)?.let { Plan.Invalid(it) } ?: Plan.SwitchToExisting(target)
         }
         val ancestor = nearestExisting(target)
@@ -47,6 +51,8 @@ object DbPathChange {
             else -> Plan.CopyThenSwitch(target)
         }
     }
+
+    private fun isReserved(path: Path): Boolean = path.fileName?.toString()?.endsWith(BACKUP_SUFFIX, ignoreCase = true) == true
 
     internal fun existingFileProblem(target: Path): Reason? {
         val file = target.toRealPath()
