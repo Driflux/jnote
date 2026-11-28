@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-29
 - Issue: #133
-- PR: TBD
+- PR: #164
 
 ## Context
 ADR 0023 (Hover preview) shows the note body in each preview card, cut at 8 lines or 500 characters. `NotePreviewPanel` built the card on the EDT from the full body held in `CachedNote.body`. It called `body.isNotBlank()`, then `NotePreviewText.body`, which runs `indexOfFirst` and `indexOfLast` over the whole string before the cap applies. A note whose body has long leading or trailing whitespace, which an AI import can produce, was scanned end to end on the EDT for every card.
@@ -12,7 +12,7 @@ Measured on this machine with a throwaway JUnit run of the two calls (median of 
 
 ## Decision
 - `CachedNote` holds `bodyPreview` instead of `body`. `CachedNote.of` fills it with `NotePreviewText.body(note.body)`. `CachedNote.of` runs in `GutterNoteService.load`, which builds the cache off the EDT, next to the existing `snippetHead` cut.
-- The cut relies on `load` running off the EDT. `onNotesChanged` reaches `load` from the EDT through `notesFor`. With `thenCompose`, when the key lookup had already finished, its step ran on the EDT, and when both queries had also finished, `thenCombine` ran `CachedNote.of` there as well (Codex review of this PR). ADR 0132 (PR for #132) moved that step to `thenComposeAsync` on the app executor for its own lock reason. With it, the database check, the query submits and `thenCombine` are attached on a pool thread, so the cut runs on a pool thread or the database thread.
+- The cut relies on `load` running off the EDT. `onNotesChanged` reaches `load` from the EDT through `notesFor`. With `thenCompose`, when the key lookup had already finished, its step ran on the EDT, and when both queries had also finished, `thenCombine` ran `CachedNote.of` there as well (Codex review of this PR). ADR 0132 (PR #163) moved that step to `thenComposeAsync` on the app executor for its own lock reason. With it, the database check, the query submits and `thenCombine` are attached on a pool thread, so the cut runs on a pool thread or the database thread.
 - `NotePreviewPanel` shows `bodyPreview` as it is and adds the body area only when it is not empty. The EDT no longer reads more than the cut text, at most 500 characters and an ellipsis.
 - `NotePreviewText.body` keeps its algorithm. The full scan now runs in the background load, which already reads the whole body from SQLite into a string, so it adds work of the same order as the read.
 - The field is renamed, not kept as `body`, so no reader takes the cut text for the full body. The preview was its only reader.
