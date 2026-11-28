@@ -281,7 +281,7 @@ class GutterAddNoteListenerTest : BasePlatformTestCase() {
         val geometry = GutterGeometry(lineAt = { it.y }, inIconArea = { it.x in 0..15 }, onAddIcon = { false }, inPreviewArea = { it.x in 10..30 })
         val controller = GutterPreviewController(
             hovers.scheduler,
-            { line -> hovers.lines += line; emptyList() },
+            { line -> hovers.lines += line; null },
             { _, _, _, _ -> null },
         )
         return GutterAddNoteListener(editor, project, geometry, controller) { _, _ -> }

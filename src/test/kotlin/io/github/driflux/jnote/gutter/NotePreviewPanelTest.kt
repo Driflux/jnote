@@ -96,9 +96,12 @@ class NotePreviewPanelTest : BasePlatformTestCase() {
         myFixture.configureByText("PreviewPopup.txt", "a\nb\nc")
         val editor = myFixture.editor as com.intellij.openapi.editor.ex.EditorEx
         var entered = 0
-        val handle = NotePreviewPopup(editor) { actions }.show(listOf(note(1)), 10, { entered++ }, {})
+        val database = io.github.driflux.jnote.db.Database(java.nio.file.Path.of("preview.db"))
+        val boundTo = mutableListOf<io.github.driflux.jnote.db.Database>()
+        val handle = NotePreviewPopup(editor) { boundTo += it; actions }.show(PreviewNotes(database, listOf(note(1))), 10, { entered++ }, {})
 
         assertNotNull(handle)
+        assertSame("the actions are bound to the database the cards came from", database, boundTo.single())
         assertTrue(handle!!.isOpen)
         handle.close()
         assertFalse(handle.isOpen)

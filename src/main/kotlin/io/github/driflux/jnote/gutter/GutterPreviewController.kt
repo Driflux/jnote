@@ -9,25 +9,23 @@ internal interface PreviewHandle {
     fun close()
 }
 
-internal interface PreviewSource {
-    fun notesAt(document: com.intellij.openapi.editor.Document, line: Int): List<CachedNote>
+internal class PreviewNotes(val database: io.github.driflux.jnote.db.Database, val notes: List<CachedNote>)
 
-    fun database(): io.github.driflux.jnote.db.Database?
+internal interface PreviewSource {
+    fun notesAt(document: com.intellij.openapi.editor.Document, line: Int): PreviewNotes?
 
     object None : PreviewSource {
-        override fun notesAt(document: com.intellij.openapi.editor.Document, line: Int): List<CachedNote> = emptyList()
-
-        override fun database(): io.github.driflux.jnote.db.Database? = null
+        override fun notesAt(document: com.intellij.openapi.editor.Document, line: Int): PreviewNotes? = null
     }
 }
 
 internal fun interface PreviewPresenter {
-    fun show(notes: List<CachedNote>, anchorY: Int, onEntered: () -> Unit, onExited: () -> Unit): PreviewHandle?
+    fun show(preview: PreviewNotes, anchorY: Int, onEntered: () -> Unit, onExited: () -> Unit): PreviewHandle?
 }
 
 internal class GutterPreviewController(
     private val scheduler: DelayScheduler,
-    private val notesAt: (Int) -> List<CachedNote>,
+    private val notesAt: (Int) -> PreviewNotes?,
     private val presenter: PreviewPresenter,
     private val showDelayMs: Long = SHOW_DELAY_MS,
     private val closeDelayMs: Long = CLOSE_DELAY_MS,
@@ -57,7 +55,7 @@ internal class GutterPreviewController(
             return
         }
         scheduleClose()
-        if (line != null && notesAt(line).isNotEmpty()) {
+        if (line != null && notesAt(line) != null) {
             val mine = ++showToken
             pendingShow = scheduler.schedule(showDelayMs) { if (mine == showToken) show() }
         }
@@ -73,11 +71,10 @@ internal class GutterPreviewController(
     private fun show() {
         pendingShow = null
         val target = line ?: return
-        val notes = notesAt(target)
-        if (notes.isEmpty()) return
+        val preview = notesAt(target) ?: return
         cancelClose()
         closeNow()
-        handle = presenter.show(notes, anchorY, onEntered = ::entered, onExited = ::scheduleClose)
+        handle = presenter.show(preview, anchorY, onEntered = ::entered, onExited = ::scheduleClose)
         shownLine = target
     }
 

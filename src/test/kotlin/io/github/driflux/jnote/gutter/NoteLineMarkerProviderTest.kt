@@ -183,7 +183,7 @@ class NoteLineMarkerProviderTest : BasePlatformTestCase() {
         loadedMarkers()
         val document = myFixture.editor.document
 
-        fun titles(line1: Int) = gutter.notesCovering(document, line1 - 1).map { it.title }
+        fun titles(line1: Int) = gutter.notesCovering(document, line1 - 1)?.notes.orEmpty().map { it.title }
 
         assertEquals(emptyList<String>(), titles(2))
         assertEquals(listOf("range"), titles(3))
@@ -201,18 +201,18 @@ class NoteLineMarkerProviderTest : BasePlatformTestCase() {
 
         com.intellij.openapi.command.WriteCommandAction.runWriteCommandAction(project) { document.insertString(0, "x\ny\n") }
 
-        assertEquals(emptyList<String>(), gutter.notesCovering(document, 4).map { it.title })
-        assertEquals(listOf("range"), gutter.notesCovering(document, 6).map { it.title })
+        assertEquals(emptyList<String>(), gutter.notesCovering(document, 4)?.notes.orEmpty().map { it.title })
+        assertEquals(listOf("range"), gutter.notesCovering(document, 6)?.notes.orEmpty().map { it.title })
     }
 
     fun testNotesCoveringIsEmptyForAFileTheCacheHasNotLoadedYet() {
         openFile("GutterCoveringCold.txt", lines(10))
         note("GutterCoveringCold.txt", 2, 4, "range")
 
-        assertEquals(emptyList<String>(), gutter.notesCovering(myFixture.editor.document, 2).map { it.title })
+        assertNull(gutter.notesCovering(myFixture.editor.document, 2))
         assertTrue("hovering must not start a load", gutter.isIdle)
         loadedMarkers()
-        assertEquals(listOf("range"), gutter.notesCovering(myFixture.editor.document, 2).map { it.title })
+        assertEquals(listOf("range"), gutter.notesCovering(myFixture.editor.document, 2)?.notes.orEmpty().map { it.title })
     }
 
     fun testNotesCoveringIsEmptyOnceTheDatabaseWasSwitchedUntilThePassRefillsTheCache() {
@@ -220,12 +220,54 @@ class NoteLineMarkerProviderTest : BasePlatformTestCase() {
         note("GutterCoveringSwitch.txt", 2, 4, "range")
         loadedMarkers()
         val document = myFixture.editor.document
-        assertEquals(1, gutter.notesCovering(document, 2).size)
+        val found = gutter.notesCovering(document, 2)!!
+        assertEquals(1, found.notes.size)
+        assertSame("the notes come with the database whose cache they were read from", dbService.database, found.database)
 
         dbService.switchTo(dir.resolve("switched.db"))
 
-        assertEquals(emptyList<String>(), gutter.notesCovering(document, 2).map { it.title })
+        assertNull(gutter.notesCovering(document, 2))
         assertTrue(gutter.isIdle)
+    }
+
+    fun testThePreviewIsAvailableRightAfterTheFirstLoadOpenedTheDatabase() {
+        note("GutterCoveringFirstOpen.txt", 2, 4, "range")
+        dbService.switchTo(dir.resolve("jnote.db"))
+        openFile("GutterCoveringFirstOpen.txt", lines(10))
+        directPass()
+        settle()
+
+        val found = gutter.notesCovering(myFixture.editor.document, 2)
+
+        assertEquals(listOf("range"), found?.notes.orEmpty().map { it.title })
+        assertSame("the notes come with the database the load read them from", dbService.database, found!!.database)
+    }
+
+    fun testALatePassWithNotesFromTheOldDatabaseDoesNotReplaceTheNewTracking() {
+        val file = openFile("GutterLateTrack.txt", lines(20))
+        note("GutterLateTrack.txt", 5, 5, "old")
+        loadedMarkers()
+        val stale = gutter.notesFor(file, "src/GutterLateTrack.txt")!!
+        dbService.switchTo(dir.resolve("other.db"))
+        note("GutterLateTrack.txt", 8, 8, "new")
+        loadedMarkers()
+        val document = myFixture.editor.document
+
+        assertNull(gutter.track(document, "src/GutterLateTrack.txt", stale))
+        com.intellij.openapi.command.WriteCommandAction.runWriteCommandAction(project) { document.insertString(0, "x\ny\n") }
+
+        assertEquals(listOf("new"), gutter.notesCovering(document, 9)?.notes.orEmpty().map { it.title })
+    }
+
+    fun testALatePassFromTheOldDatabaseIsRefusedRightAfterASwitchBeforeTheNewOneOpens() {
+        val file = openFile("GutterLateTrackUnopened.txt", lines(20))
+        note("GutterLateTrackUnopened.txt", 5, 5, "old")
+        loadedMarkers()
+        val stale = gutter.notesFor(file, "src/GutterLateTrackUnopened.txt")!!
+        dbService.switchTo(dir.resolve("unopened.db"))
+        gutter.notesFor(file, "src/GutterLateTrackUnopened.txt")
+
+        assertNull(gutter.track(myFixture.editor.document, "src/GutterLateTrackUnopened.txt", stale))
     }
 
     fun testAMultiLineNoteDrawsABarOverItsRangeAndASingleLineNoteDoesNot() {
@@ -544,7 +586,7 @@ class NoteLineMarkerProviderTest : BasePlatformTestCase() {
 
         val found = loadedMarkers()
 
-        assertEquals(2, gutter.notesFor(file, "src/GutterA.txt")!!.size)
+        assertEquals(2, gutter.notesFor(file, "src/GutterA.txt")!!.notes.size)
         assertTrue(found.isEmpty())
     }
 
@@ -562,7 +604,7 @@ class NoteLineMarkerProviderTest : BasePlatformTestCase() {
 
         val found = loadedMarkers()
 
-        assertEquals(1, gutter.notesFor(file, "src/GutterA.txt")!!.size)
+        assertEquals(1, gutter.notesFor(file, "src/GutterA.txt")!!.notes.size)
         assertTrue(found.isEmpty())
     }
 
@@ -626,7 +668,7 @@ class NoteLineMarkerProviderTest : BasePlatformTestCase() {
         note("GutterA.txt", 5, 5, "new database")
 
         assertEquals(listOf(5), loadedMarkers().map { lineOf(it) })
-        assertEquals(listOf("new database"), gutter.notesFor(file, "src/GutterA.txt")!!.map { it.title })
+        assertEquals(listOf("new database"), gutter.notesFor(file, "src/GutterA.txt")!!.notes.map { it.title })
     }
 
     fun testALoadFailureIsReportedOnceWithEscapedText() {
@@ -714,7 +756,7 @@ class NoteLineMarkerProviderTest : BasePlatformTestCase() {
         tags.attach(saved.id, tags.getOrCreate("sql").get().id).get()
         loadedMarkers()
 
-        val cached = gutter.notesFor(file, "src/GutterA.txt")!!.single()
+        val cached = gutter.notesFor(file, "src/GutterA.txt")!!.notes.single()
 
         assertEquals(listOf("sql"), cached.tags)
         assertEquals("why", cached.body)
@@ -729,7 +771,7 @@ class NoteLineMarkerProviderTest : BasePlatformTestCase() {
 
         loadedMarkers()
 
-        assertEquals(emptyList<CachedNote>(), gutter.notesFor(file, "src/GutterA.txt"))
+        assertEquals(emptyList<CachedNote>(), gutter.notesFor(file, "src/GutterA.txt")?.notes)
         assertFalse(Files.exists(dir.resolve("never-created.db")))
         assertNull(dbService.openDatabaseOrNull())
     }

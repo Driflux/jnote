@@ -34,7 +34,7 @@ internal object GutterAddNoteAttacher {
     private fun install(editor: EditorEx, project: Project, parent: Disposable, isParentDisposed: () -> Boolean, source: PreviewSource) {
         if (editor.isDisposed || isParentDisposed()) return
         val gutter = editor.gutterComponentEx
-        val popup = NotePreviewPopup(editor) { source.database()?.let { GutterNotePreviewActions(project, it) } }
+        val popup = NotePreviewPopup(editor) { database -> GutterNotePreviewActions(project, database) }
         val preview = GutterPreviewController(AppDelayScheduler, { line -> source.notesAt(editor.document, line) }, popup)
         val listener = GutterAddNoteListener(editor, project, GutterGeometry.of(editor), preview = preview)
         val installed = Disposer.newDisposable("jnote.gutter.addNote")

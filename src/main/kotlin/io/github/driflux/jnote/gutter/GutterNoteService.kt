@@ -86,38 +86,39 @@ internal class GutterNoteService(private val project: Project) : Disposable, Pre
         if (!disposed) GutterAddNoteAttacher.attach(project, document, this, { disposed }, this)
     }
 
-    internal fun notesCovering(document: Document, line: Int): List<CachedNote> {
-        if (disposed) return emptyList()
-        val file = FileDocumentManager.getInstance().getFile(document) ?: return emptyList()
-        val relPath = AnchorLines.relativePath(project.basePath, file.path) ?: return emptyList()
-        if (!cacheMatchesCurrentDatabase()) return emptyList()
-        val notes = cache.peek(relPath)
-        if (notes.isNullOrEmpty()) return emptyList()
-        return NotePreviewText.covering(track(document, relPath, notes), line + 1)
+    internal fun notesCovering(document: Document, line: Int): PreviewNotes? {
+        if (disposed) return null
+        val file = FileDocumentManager.getInstance().getFile(document) ?: return null
+        val relPath = AnchorLines.relativePath(project.basePath, file.path) ?: return null
+        val loaded = cache.peek(relPath) ?: return null
+        val database = loaded.database ?: return null
+        if (loaded.notes.isEmpty()) return null
+        val tracked = syncIfCurrent(document, relPath, database, loaded.notes) ?: return null
+        val covering = NotePreviewText.covering(tracked, line + 1)
+        return if (covering.isEmpty()) null else PreviewNotes(database, covering)
     }
 
-    override fun notesAt(document: Document, line: Int): List<CachedNote> = notesCovering(document, line)
-
-    override fun database(): Database? = synchronized(this) { seenDatabase?.database }
-
-    private fun cacheMatchesCurrentDatabase(): Boolean {
-        val seen = synchronized(this) { seenDatabase } ?: return false
-        val now = DatabaseService.getInstance().current()
-        return seen.path == now.path && (seen.database == null || seen.database === now.database)
-    }
+    override fun notesAt(document: Document, line: Int): PreviewNotes? = notesCovering(document, line)
 
     internal fun isTracking(document: Document): Boolean = positions.isTracking(document)
 
-    fun notesFor(file: VirtualFile, relPath: String): List<CachedNote>? {
+    fun notesFor(file: VirtualFile, relPath: String): LoadedNotes? {
         if (disposed) return null
-        discardIfDatabaseChanged()
-        return cache.lookup(relPath, onChanged = { restart(file) }, onFailed = { failed(file, relPath, it) })
+        return synchronized(this) {
+            val database = discardIfDatabaseChanged()
+            cache.lookup(relPath, database, onChanged = { restart(file) }, onFailed = { failed(file, relPath, it) })
+        }
     }
 
-    fun track(document: Document, relPath: String, notes: List<CachedNote>): List<CachedNote> {
-        val database = synchronized(this) { seenDatabase?.database } ?: return notes
-        return positions.sync(document, relPath, database, notes)
+    fun track(document: Document, relPath: String, loaded: LoadedNotes): List<CachedNote>? {
+        val database = loaded.database ?: return loaded.notes
+        return syncIfCurrent(document, relPath, database, loaded.notes)
     }
+
+    private fun syncIfCurrent(document: Document, relPath: String, database: Database, notes: List<CachedNote>): List<CachedNote>? =
+        synchronized(this) {
+            if (DatabaseService.getInstance().current().database !== database) null else positions.sync(document, relPath, database, notes)
+        }
 
     private fun writeBack(document: Document) {
         val writeBack = positions.writeBackFor(document) ?: return
@@ -140,16 +141,17 @@ internal class GutterNoteService(private val project: Project) : Disposable, Pre
         }
     }
 
-    private fun discardIfDatabaseChanged() {
-        val now = DatabaseService.getInstance().current()
+    private fun discardIfDatabaseChanged(): Database? {
         synchronized(this) {
+            val now = DatabaseService.getInstance().current()
             val seen = seenDatabase
             val same = seen != null && seen.path == now.path && (seen.database == null || seen.database === now.database)
             seenDatabase = now
-            if (same) return
+            if (same) return now.database
             cache.clear()
             positions.clear()
             failureReported.set(false)
+            return now.database
         }
     }
 
@@ -165,18 +167,18 @@ internal class GutterNoteService(private val project: Project) : Disposable, Pre
         }, project.disposed)
     }
 
-    private fun load(relPath: String): CompletableFuture<List<CachedNote>> =
+    private fun load(relPath: String): CompletableFuture<LoadedNotes> =
         CompletableFuture.supplyAsync({ project.service<ProjectKeyService>().resolve().key }, AppExecutorUtil.getAppExecutorService())
-            .thenCompose { key ->
+            .thenComposeAsync({ key ->
                 val databases = DatabaseService.getInstance()
                 if (databases.openDatabaseOrNull() == null && !Files.exists(databases.currentPath())) {
-                    return@thenCompose CompletableFuture.completedFuture(emptyList())
+                    return@thenComposeAsync CompletableFuture.completedFuture(LoadedNotes(null, emptyList()))
                 }
                 val database = databases.database
                 val notes = NoteRepository(database).listByPath(key, relPath)
                 val tags = TagRepository(database).tagsByPath(key, relPath)
-                notes.thenCombine(tags) { found, tagsByNote -> found.mapNotNull { CachedNote.of(it, tagsByNote[it.id].orEmpty()) } }
-            }
+                notes.thenCombine(tags) { found, tagsByNote -> LoadedNotes(database, found.mapNotNull { CachedNote.of(it, tagsByNote[it.id].orEmpty()) }) }
+            }, AppExecutorUtil.getAppExecutorService())
 
     private fun failed(file: VirtualFile, relPath: String, error: Throwable) {
         val cause = if (error is CompletionException) error.cause ?: error else error

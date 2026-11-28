@@ -1,17 +1,20 @@
 package io.github.driflux.jnote.gutter
 
 import com.intellij.util.concurrency.AppExecutorUtil
+import io.github.driflux.jnote.db.Database
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicInteger
 
+internal class LoadedNotes(val database: Database?, val notes: List<CachedNote>)
+
 internal class FileNoteCache(
-    private val loader: (String) -> CompletableFuture<List<CachedNote>>,
+    private val loader: (String) -> CompletableFuture<LoadedNotes>,
     private val callbackExecutor: Executor = AppExecutorUtil.getAppExecutorService(),
     private val maxFiles: Int = MAX_FILES,
 ) {
-    private class Entry {
-        var notes: List<CachedNote>? = null
+    private class Entry(var replacing: Boolean = false) {
+        var loaded: LoadedNotes? = null
 
         var version = -1
         var loading = false
@@ -24,24 +27,29 @@ internal class FileNoteCache(
 
     val isIdle: Boolean get() = inFlight.get() == 0
 
-    fun lookup(relPath: String, onChanged: () -> Unit, onFailed: (Throwable) -> Unit): List<CachedNote>? {
+    fun lookup(relPath: String, database: Database?, onChanged: () -> Unit, onFailed: (Throwable) -> Unit): LoadedNotes? {
         var startVersion = -1
-        val notes: List<CachedNote>?
+        val loaded: LoadedNotes?
         val entry: Entry
         synchronized(lock) {
             if (entries.size >= maxFiles && relPath !in entries) entries.clear()
-            entry = entries.getOrPut(relPath) { Entry() }
-            notes = entry.notes
+            val found = entries[relPath]
+            entry = when {
+                found == null -> Entry().also { entries[relPath] = it }
+                found.loaded?.database.let { it != null && it !== database } -> Entry(replacing = true).also { entries[relPath] = it }
+                else -> found
+            }
+            loaded = entry.loaded
             if (!entry.loading && entry.version != version) {
                 entry.loading = true
                 startVersion = version
             }
         }
         if (startVersion >= 0) load(relPath, entry, startVersion, onChanged, onFailed)
-        return notes
+        return loaded
     }
 
-    fun peek(relPath: String): List<CachedNote>? = synchronized(lock) { entries[relPath]?.notes }
+    fun peek(relPath: String): LoadedNotes? = synchronized(lock) { entries[relPath]?.loaded }
 
     fun contains(relPath: String): Boolean = synchronized(lock) { relPath in entries }
 
@@ -76,7 +84,7 @@ internal class FileNoteCache(
         relPath: String,
         entry: Entry,
         startVersion: Int,
-        loaded: List<CachedNote>?,
+        loaded: LoadedNotes?,
         error: Throwable?,
         onChanged: () -> Unit,
         onFailed: (Throwable) -> Unit,
@@ -91,8 +99,9 @@ internal class FileNoteCache(
                 entry.version = startVersion
                 entry.loading = false
                 if (error == null) {
-                    changed = entry.notes.orEmpty() != loaded
-                    entry.notes = loaded
+                    changed = entry.replacing || entry.loaded?.notes.orEmpty() != loaded?.notes
+                    entry.replacing = false
+                    entry.loaded = loaded
                 }
             }
         }

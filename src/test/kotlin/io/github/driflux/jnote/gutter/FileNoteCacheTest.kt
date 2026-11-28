@@ -1,5 +1,6 @@
 package io.github.driflux.jnote.gutter
 
+import io.github.driflux.jnote.db.Database
 import io.github.driflux.jnote.model.NoteStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -11,15 +12,17 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executor
 
 class FileNoteCacheTest {
-    private val loads = mutableListOf<Pair<String, CompletableFuture<List<CachedNote>>>>()
+    private val loads = mutableListOf<Pair<String, CompletableFuture<LoadedNotes>>>()
     private val changed = mutableListOf<String>()
     private val failed = mutableListOf<Throwable>()
     private val direct = Executor { it.run() }
-    private val cache = FileNoteCache({ path -> CompletableFuture<List<CachedNote>>().also { loads += path to it } }, direct)
+    private val cache = FileNoteCache({ path -> CompletableFuture<LoadedNotes>().also { loads += path to it } }, direct)
+
+    private fun CompletableFuture<LoadedNotes>.complete(notes: List<CachedNote>) = complete(LoadedNotes(null, notes))
 
     private fun note(id: Long, title: String = "t$id") = CachedNote(id, "u$id", title, "", emptyList(), null, NoteStatus.OK, 1, 1, "")
 
-    private fun lookup(path: String) = cache.lookup(path, onChanged = { changed += path }, onFailed = { failed += it })
+    private fun lookup(path: String, database: Database? = null) = cache.lookup(path, database, onChanged = { changed += path }, onFailed = { failed += it })?.notes
 
     @Test
     fun firstLookupStartsOneLoadAndReturnsNothingYet() {
@@ -41,6 +44,58 @@ class FileNoteCacheTest {
         assertEquals(1, loads.size)
         assertEquals(listOf("a"), changed)
         assertTrue(cache.isIdle)
+    }
+
+    @Test
+    fun peekGivesTheDatabaseOfTheLatestLoadEvenWhenTheNotesDidNotChange() {
+        val first = Database(java.nio.file.Path.of("a.db"))
+        val second = Database(java.nio.file.Path.of("b.db"))
+        lookup("a", first)
+        loads[0].second.complete(LoadedNotes(first, listOf(note(1))))
+        cache.invalidate()
+        lookup("a", first)
+
+        loads[1].second.complete(LoadedNotes(second, listOf(note(1))))
+
+        assertSame(second, cache.peek("a")!!.database)
+        assertEquals(listOf(note(1)), cache.peek("a")!!.notes)
+        assertEquals(listOf("a"), changed)
+    }
+
+    @Test
+    fun anEntryReadFromAnotherDatabaseIsDroppedAndReadAgainFromTheCurrentOne() {
+        val first = Database(java.nio.file.Path.of("a.db"))
+        val second = Database(java.nio.file.Path.of("b.db"))
+        lookup("a", first)
+        loads[0].second.complete(LoadedNotes(first, listOf(note(1))))
+        assertEquals(listOf(note(1)), lookup("a", first))
+        assertEquals(1, loads.size)
+
+        assertNull(lookup("a", second))
+        assertEquals(2, loads.size)
+        loads[1].second.complete(LoadedNotes(second, listOf(note(2))))
+
+        assertEquals(listOf(note(2)), lookup("a", second))
+        assertSame(second, cache.peek("a")!!.database)
+    }
+
+    @Test
+    fun aLoadStillRunningForAnotherDatabaseCannotSettleTheReplacedEntry() {
+        val first = Database(java.nio.file.Path.of("a.db"))
+        val second = Database(java.nio.file.Path.of("b.db"))
+        lookup("a", first)
+        loads[0].second.complete(LoadedNotes(first, listOf(note(1))))
+        cache.invalidate()
+        lookup("a", first)
+
+        assertNull(lookup("a", second))
+        assertEquals(3, loads.size)
+        loads[1].second.completeExceptionally(IllegalStateException("database is closed"))
+
+        assertEquals(emptyList<Throwable>(), failed)
+        loads[2].second.complete(LoadedNotes(second, emptyList()))
+        assertEquals(emptyList<CachedNote>(), lookup("a", second))
+        assertEquals("the empty result replacing another database's notes clears the old icons", listOf("a", "a"), changed)
     }
 
     @Test
@@ -74,7 +129,6 @@ class FileNoteCacheTest {
 
         assertEquals(listOf(note(1)), lookup("a"))
         assertEquals(2, loads.size)
-        // 읽는 동안 더 조회해도 다시 읽지 않는다
         assertEquals(listOf(note(1)), lookup("a"))
         assertEquals(2, loads.size)
 
@@ -105,7 +159,6 @@ class FileNoteCacheTest {
 
         assertNull(lookup("a"))
         val before = loads.size
-        // clear 전에 시작한 읽기가 늦게 끝나도 새 항목을 덮거나 콜백을 부르지 않는다
         loads[1].second.complete(listOf(note(9)))
         assertEquals(before, loads.size)
         assertNull(lookup("a"))
@@ -161,20 +214,20 @@ class FileNoteCacheTest {
     @Test
     fun aLoaderThatThrowsIsReportedAsAFailedLoad() {
         val throwing = FileNoteCache({ error("boom") }, direct)
-        assertNull(throwing.lookup("a", onChanged = { }, onFailed = { failed += it }))
-        assertNull(throwing.lookup("a", onChanged = { }, onFailed = { failed += it }))
+        assertNull(throwing.lookup("a", null, onChanged = { }, onFailed = { failed += it }))
+        assertNull(throwing.lookup("a", null, onChanged = { }, onFailed = { failed += it }))
         assertEquals(listOf("boom"), failed.map { it.message })
     }
 
     @Test
     fun overTheFileLimitTheCacheStartsOver() {
-        val small = FileNoteCache({ path -> CompletableFuture<List<CachedNote>>().also { loads += path to it } }, direct, maxFiles = 2)
-        small.lookup("a", { }, { })
-        small.lookup("b", { }, { })
+        val small = FileNoteCache({ path -> CompletableFuture<LoadedNotes>().also { loads += path to it } }, direct, maxFiles = 2)
+        small.lookup("a", null, { }, { })
+        small.lookup("b", null, { }, { })
         loads[0].second.complete(listOf(note(1)))
-        small.lookup("c", { }, { })
+        small.lookup("c", null, { }, { })
 
-        assertNull(small.lookup("a", { }, { }))
+        assertNull(small.lookup("a", null, { }, { }))
         assertEquals(4, loads.size)
     }
 }
