@@ -541,13 +541,13 @@ class JNotePanel internal constructor(
             showEmptyText()
             val indices = model.items.indices.filter { model.items[it].summary.uid in selectedUids }.toIntArray()
             if (indices.isNotEmpty()) list.selectedIndices = indices
+            project.service<PendingNoteSelection>().peek()?.let { selectAndClear(it) }
         } finally {
             renderingSelection = false
         }
-        // 다시 그리는 동안의 빈 선택이 백그라운드의 메뉴 갱신에 보이지 않도록, 선택을 되살린 뒤에 한 번만 알린다
+        // 다시 그리는 동안의 빈 선택이 백그라운드의 메뉴 갱신에 보이지 않도록, 선택을 모두 정한 뒤에 한 번만 알린다
         publishSelection()
         showDetailOf(list.selectedValue?.summary)
-        project.service<PendingNoteSelection>().peek()?.let { selectAndClear(it) }
     }
 
     private fun onSelectRequested(requested: Project, noteId: Long) {

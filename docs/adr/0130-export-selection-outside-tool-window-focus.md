@@ -10,7 +10,7 @@
 
 ## Decision
 - A project-level light service `SelectedNotes` holds the list's current selection as a `@Volatile List<NoteSummary>`.
-- `JNotePanel` writes it from a list selection listener whenever a selection change ends (`!valueIsAdjusting`), including the changes made while it re-renders the list. It clears it in `dispose()`, so a closed list leaves nothing behind.
+- `JNotePanel` writes it from its list selection listener whenever a user selection change ends (`!valueIsAdjusting`). While it re-renders the list (`renderingSelection`), the listener does not write. `render()` restores the selection, applies a pending selection request, and then writes the final selection once, so a background menu update never sees the empty selection of the model swap. The panel clears the holder in `dispose()`, so a closed list leaves nothing behind.
 - `ExportNotesAction` reads the holder of `e.project` in `update` (BGT) and `actionPerformed`, whatever has focus.
 - The `SELECTED_NOTES` data key and the panel's `UiDataProvider` are removed. They had no other user, and the holder gives the same answer when the tool window has focus.
 
