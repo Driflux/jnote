@@ -160,10 +160,10 @@ class NoteLineMarkerProviderTest : BasePlatformTestCase() {
         handler.navigate(MouseEvent(JPanel(), MouseEvent.MOUSE_CLICKED, 0L, 0, 0, 0, 1, false), info.element!!)
     }
 
-    private fun recordSelectionRequests(): List<Long> {
-        val requested = mutableListOf<Long>()
+    private fun recordSelectionRequests(): List<String> {
+        val requested = mutableListOf<String>()
         ApplicationManager.getApplication().messageBus.connect(testRootDisposable)
-            .subscribe(NoteSelectRequested.TOPIC, NoteSelectRequestedListener { p, id -> if (p === project) requested += id })
+            .subscribe(NoteSelectRequested.TOPIC, NoteSelectRequestedListener { p, uid -> if (p === project) requested += uid })
         return requested
     }
 
@@ -714,8 +714,8 @@ class NoteLineMarkerProviderTest : BasePlatformTestCase() {
 
         click(loadedMarkers().single())
 
-        assertEquals(listOf(saved.id), requested)
-        assertEquals(saved.id, project.service<PendingNoteSelection>().peek())
+        assertEquals(listOf(saved.uid), requested)
+        assertEquals(saved.uid, project.service<PendingNoteSelection>().peek())
     }
 
     fun testSeveralNotesOnOneLineShareAMarker() {
@@ -754,12 +754,12 @@ class NoteLineMarkerProviderTest : BasePlatformTestCase() {
         val step = popups.single().listStep as ListPopupStep<CachedNote>
         assertEquals(listOf("first", "second"), step.values.map { step.getTextFor(it) })
         assertSame(GutterIcons.APPROX, step.getIconFor(step.values[1]))
-        assertEquals(emptyList<Long>(), requested)
+        assertEquals(emptyList<String>(), requested)
 
         assertSame(PopupStep.FINAL_CHOICE, step.onChosen(step.values[1], true))
         step.finalRunnable!!.run()
 
-        assertEquals(listOf(second.id), requested)
+        assertEquals(listOf(second.uid), requested)
     }
 
     fun testNotesWithTagsAreCachedWithWhatThePreviewNeeds() {

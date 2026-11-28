@@ -25,6 +25,6 @@ internal object NoteChooser {
             if (value.status == NoteStatus.APPROX) GutterIcons.APPROX else GutterIcons.NOTE
 
         override fun onChosen(selectedValue: CachedNote, finalChoice: Boolean): PopupStep<*>? =
-            doFinalStep { NoteSelection.request(project, selectedValue.id) }
+            doFinalStep { NoteSelection.request(project, selectedValue.uid) }
     }
 }

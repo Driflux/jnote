@@ -52,7 +52,7 @@ internal class GutterNoteActions(
             onEdt(done) {
                 try {
                     val current = DatabaseService.getInstance().current().database === database
-                    if (error == null && note?.uid == uid && current) NoteSelection.request(project, noteId)
+                    if (error == null && note?.uid == uid && current) NoteSelection.request(project, uid)
                 } finally {
                     done.complete(Unit)
                 }
