@@ -23,7 +23,7 @@ The request held only the numeric note id. Note ids are reused across databases 
 
 ## Consequences
 - Pros
-  - A request that waits across a database switch never selects a different note.
+  - A request that waits across a database switch never selects a row that only shares its id.
   - Selection follows the note identity used elsewhere since #109.
 - Cons and what we accept
   - After a switch to a database that holds a note with the same uid, such as a copy of the old one, the waiting request selects that note. It is the same note.
