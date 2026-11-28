@@ -5,6 +5,12 @@ import io.github.driflux.jnote.model.Tag
 
 data class SearchMatch(val query: String, val ids: Set<Long>)
 
+sealed interface CurrentFile {
+    data object None : CurrentFile
+    data object OutsideProject : CurrentFile
+    data class InProject(val relPath: String) : CurrentFile
+}
+
 data class ToolWindowState(
     val notes: List<NoteRow>? = null,
     val allProjects: Boolean = false,
@@ -14,7 +20,7 @@ data class ToolWindowState(
     val query: String = "",
     val match: SearchMatch? = null,
     val currentFileOnly: Boolean = false,
-    val currentRelPath: String? = null,
+    val currentFile: CurrentFile = CurrentFile.None,
     val aiOnly: Boolean = false,
 ) {
     val searching: Boolean get() = SearchQuery.isSearchable(query)
@@ -32,7 +38,7 @@ data class ToolWindowState(
         }
 
     private fun inCurrentFile(row: NoteRow): Boolean =
-        !currentFileOnly || (row.summary.kind == NoteKind.CODE && row.projectName == null && row.summary.relPath == currentRelPath && currentRelPath != null)
+        !currentFileOnly || (row.summary.kind == NoteKind.CODE && row.projectName == null && row.summary.relPath != null && row.summary.relPath == (currentFile as? CurrentFile.InProject)?.relPath)
 
     val aiFilterEmptiedTheList: Boolean get() = aiOnly && showEmptyState && copy(aiOnly = false).visibleNotes.isNotEmpty()
 
