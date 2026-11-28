@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-27
 - Issue: #115
-- PR: TBD
+- PR: #146 (stacked on #145)
 
 ## Context
 ADR 0023 (Drag) lets a drag that starts on the "+" select a line range and open the add dialog on release. The gutter runs the click action of the icon under the pointer on release, so a drag released over another icon also ran that icon. ADR 0023 blocked only JNote's note icon: the listener set a client property on the gutter component while a drag was active (`GutterDragging`), and the note icon's navigation handler returned early while it was set. A run or debug icon was not blocked, so a range drag released over it ran its click action and then opened the add dialog. ADR 0023 split this into issue #115 because a fix needs the release to be stopped before the gutter dispatches it.
@@ -51,7 +51,7 @@ What the platform does, read with `javap -c -p` from `app-client.jar` of IC-242.
   - A consumed release also skips `invokePopupIfNeeded` and the click that `EditorImpl` synthesizes for a release within one space width and one line height of the press (`runMouseClickedCommand`). A release after a press on the "+" should trigger neither, so this is intended.
   - If a release never reaches the gutter (for example, a modal dialog opens during the drag), the guard and the press line stay until the next left press on the gutter or dispose. Until then the "+" stays on the press line and does not follow the pointer, and the selection the drag made stays. Neither runs or adds anything.
   - A middle release during a left drag is not consumed, so the gutter runs the middle-click action of the icon under the pointer. That is a second button the user pressed on purpose.
-  - The tests use `DumbAware` icons, because the gutter skips icons that are not `DumbAware` while the project is indexing (`checkDumbAware` in `processIconsRowForY`), and the shared test project can be indexing when the suite reaches these tests.
+  - The tests use `DumbAware` icons and `DumbAware` click actions, because the gutter skips icons that are not `DumbAware` while the project is indexing (`checkDumbAware` in `processIconsRowForY`), IntelliJ checks the click action for `DumbAware` separately, and the shared test project can be indexing when the suite reaches these tests.
   - Not checked in runIde. This session had no way to drive the IDE window. The checks, in a file with a run icon (a `main` function or a test method):
     - Hover the gutter on another line, press the "+", drag to the line with the run icon, and release over the run icon. Expected: the add dialog opens for the range, no run menu appears, and nothing runs.
     - A plain click on the "+" still opens the dialog for that line.
