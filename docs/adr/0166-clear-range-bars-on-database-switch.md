@@ -15,7 +15,7 @@ The issue offered two fixes: report the first result after a switch-clear as a c
 
 After the clear, a new database with notes for the file still redraws: the load result differs from the fresh entry's empty list, `finish` reports a change, and the restarted pass requests the new bars. A database with no notes needs nothing more, because the bars are already gone.
 
-Bar requests that an older pass queued before the clear do not come back: `apply` on the EDT checks that the request still matches `requested`, which `clear()` emptied.
+Bar requests that an older pass queued before the clear are dropped: `apply` on the EDT checks that the request still matches `requested`, which `clear()` emptied. Only a later `update` with the same list can make such a request match again (see Consequences).
 
 ## Alternatives considered
 - Report the first result after a switch-clear as a change (restart the daemon even when the result is empty). Treating `null` as different from an empty list in `finish` would also restart the daemon on the first load of every newly opened file that has no notes, an extra highlighting pass per file open that the lightweight principle rules out (`testAFileWithoutNotesDoesNotRestartTheDaemon` encodes it). Restricting it to entries created by a switch-clear needs a flag on the cache entry and on `clear()`, which is more state than one call, and it overlaps the `Entry`/`finish` code that PR #163 rewrites (`replacing`, `LoadedNotes`).
