@@ -402,6 +402,34 @@ class NoteImporterTest {
         assertEquals("retitled", notes.get(existing.id).get()!!.title)
     }
 
+    @Test fun aConflictWhoseNoteIsDeletedAfterThePreviewStopsTheImport() {
+        val edited = notes.create(NewNote.free("edited")).get()
+        val other = notes.create(NewNote.free("other")).get()
+        now = 2_000
+        notes.update(edited.copy(body = "meanwhile")).get()
+        val plan = importer.plan(
+            listOf(
+                FormatNote(uid = edited.uid, title = "stale", baseUpdatedAt = edited.updatedAt),
+                FormatNote(uid = other.uid, title = "retitled", baseUpdatedAt = other.updatedAt),
+            ),
+        ).get()
+        assertEquals(listOf(false), plan.conflicts.map { it.current == null })
+        notes.delete(edited.id).get()
+
+        try {
+            importer.apply(plan).get()
+            fail("expected PlanOutdatedException")
+        } catch (e: ExecutionException) {
+            assertTrue(e.cause is PlanOutdatedException)
+        }
+        assertEquals("other", notes.get(other.id).get()!!.title)
+
+        val again = importer.plan(plan.items.map { it.note }).get()
+        assertEquals(listOf(true), again.conflicts.map { it.current == null })
+        assertEquals(ImportResult(0, 1, 0), importer.apply(again).get())
+        assertEquals(listOf("retitled"), all().map { it.title })
+    }
+
     @Test fun aDocumentWrittenBeforeBaseUpdatedAtExistedStillUpsertsByUid() {
         val existing = notes.create(NewNote.free("exported")).get()
         now = 2_000

@@ -29,8 +29,12 @@ sealed interface PlannedItem {
 
     data class Unchanged(override val note: FormatNote, val existing: Note) : PlannedItem
 
-    /** base_updated_at가 저장된 노트와 다르다. current가 null이면 노트가 지워진 것이다. 쓰지 않는다. */
-    data class Conflict(override val note: FormatNote, val current: Note?) : PlannedItem
+    /** base_updated_at가 저장된 노트의 updated_at과 다르거나(current) 그 uid의 노트가 없다(current == null). 쓰지 않는다. */
+    data class Conflict(override val note: FormatNote, val current: Note?) : PlannedItem {
+        init {
+            requireNotNull(note.baseUpdatedAt) { "a conflict needs base_updated_at" }
+        }
+    }
 }
 
 data class ImportPlan(val items: List<PlannedItem>, val skippedDuplicates: List<FormatNote> = emptyList()) {
@@ -102,7 +106,7 @@ class NoteImporter(
                 checkCanceled()
                 val item = classify(c, planned.note)
                 if (item is PlannedItem.Update && (planned is PlannedItem.Unchanged || item.emptiesMoreThan(planned))) throw PlanOutdatedException()
-                if ((item is PlannedItem.Conflict) != (planned is PlannedItem.Conflict)) throw PlanOutdatedException()
+                if (item.conflictKind() != planned.conflictKind()) throw PlanOutdatedException()
                 item
             }
             backup(c, checkCanceled)
@@ -183,6 +187,8 @@ class NoteImporter(
             throw BackupInTheWayException(backup)
         }
     }
+
+    private fun PlannedItem.conflictKind(): Boolean? = (this as? PlannedItem.Conflict)?.let { it.current == null }
 
     private fun PlannedItem.Update.emptiesMoreThan(planned: PlannedItem): Boolean {
         val seen = planned as? PlannedItem.Update

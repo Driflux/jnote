@@ -151,6 +151,8 @@ class NoteFormatCodecTest {
             """{"kind":"FREE","title":"t","tags":"a"}""" to SkippedItem(0, null, "tags", FieldProblem.WRONG_TYPE),
             """{"uid":"u","kind":"FREE","title":"t","base_updated_at":"5"}""" to SkippedItem(0, "u", "base_updated_at", FieldProblem.WRONG_TYPE),
             """{"uid":"u","kind":"FREE","title":"t","base_updated_at":5.0}""" to SkippedItem(0, "u", "base_updated_at", FieldProblem.WRONG_TYPE),
+            """{"uid":"u","kind":"FREE","title":"t","base_updated_at":1e3}""" to SkippedItem(0, "u", "base_updated_at", FieldProblem.WRONG_TYPE),
+            """{"uid":"u","kind":"FREE","title":"t","base_updated_at":99999999999999999999}""" to SkippedItem(0, "u", "base_updated_at", FieldProblem.WRONG_TYPE),
             """{"uid":"u","kind":"FREE","title":"t","base_updated_at":-1}""" to SkippedItem(0, "u", "base_updated_at", FieldProblem.INVALID),
             """{"kind":"FREE","title":"t","base_updated_at":5}""" to SkippedItem(0, null, "base_updated_at", FieldProblem.INVALID),
             """{"kind":"FREE","title":"t","tags":["a,b"]}""" to SkippedItem(0, null, "tags", FieldProblem.INVALID),

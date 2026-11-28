@@ -126,6 +126,35 @@ class ImportFlowTest : BasePlatformTestCase() {
         assertTrue(shown.content, shown.content.contains(JNoteBundle.message("import.problem.conflict.changed", note.uid, "stale")))
     }
 
+    fun testANoteDeletedAfterThePreviewShowsANewPreviewAndTheResultListsIt() {
+        val gone = repo.create(NewNote.free("gone")).get()
+        val kept = repo.create(NewNote.free("kept")).get()
+        val answers = AtomicInteger()
+
+        run(
+            flow {
+                if (answers.incrementAndGet() == 1) {
+                    repo.delete(gone.id).get()
+                } else {
+                    assertEquals(listOf("kept"), titles())
+                }
+                true
+            },
+            doc(
+                """{"uid":"${gone.uid}","kind":"FREE","title":"gone 2","base_updated_at":${gone.updatedAt}}""",
+                """{"uid":"${kept.uid}","kind":"FREE","title":"kept 2","base_updated_at":${kept.updatedAt}}""",
+            ),
+        )
+
+        assertEquals(2, asked.size)
+        assertEquals(listOf(true), asked[1].conflicts.map { it.current == null })
+        assertEquals(listOf("kept 2"), titles())
+        assertEquals(listOf(ImportResult(0, 1, 0)), applied)
+        val shown = notifications.single()
+        assertEquals(NotificationType.WARNING, shown.type)
+        assertTrue(shown.content, shown.content.contains(JNoteBundle.message("import.problem.conflict.deleted", gone.uid, "gone 2")))
+    }
+
     fun testRejectedDocumentIsAnErrorWithoutPreview() {
         run(flow { true }, "not json")
 
