@@ -90,8 +90,12 @@ internal class GutterNoteService(private val project: Project) : Disposable, Pre
 
     fun notesFor(file: VirtualFile, relPath: String): LoadedNotes? {
         if (disposed) return null
-        val database = discardIfDatabaseChanged()
-        return cache.lookup(relPath, database, onChanged = { restart(file) }, onFailed = { failed(file, relPath, it) })
+        // DB 관측과 캐시 항목 선택을 한 락에서 해, 늦은 패스가 새 DB 의 항목을 옛 DB 기준으로 바꾸지 못하게 한다.
+        // lookup 은 로드를 제출만 하고 콜백은 캐시 실행기에서 돌므로 이 락 안에서 기다리는 일은 없다
+        return synchronized(this) {
+            val database = discardIfDatabaseChanged()
+            cache.lookup(relPath, database, onChanged = { restart(file) }, onFailed = { failed(file, relPath, it) })
+        }
     }
 
     /** 노트를 읽은 DB 가 이제 현재 DB 가 아니면 null. 늦은 패스는 아이콘도 바도 그리지 않는다. */
