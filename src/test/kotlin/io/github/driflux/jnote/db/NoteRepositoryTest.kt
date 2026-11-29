@@ -394,6 +394,51 @@ class NoteRepositoryTest {
     }
 
     @Test
+    fun restoreGivesAFreshIdWhenAnotherNoteTookTheOldId() {
+        val tags = TagRepository(db)
+        val tag = tags.getOrCreate("t").get()
+        val created = repo.create(code("deleted")).get()
+        tags.attach(created.id, tag.id).get()
+        repo.delete(created.id).get()
+        val reused = repo.create(code("created meanwhile")).get()
+        assertEquals("SQLite gives the next note the deleted highest id", created.id, reused.id)
+
+        val restored = repo.restore(created, listOf(tag.id)).get()
+
+        assertNotEquals(created.id, restored.id)
+        assertEquals(created.copy(id = restored.id), restored)
+        assertEquals(restored, repo.getByUid(created.uid).get())
+        assertEquals(listOf(tag), tags.tagsOf(restored.id).get())
+        assertEquals(reused, repo.get(reused.id).get())
+        assertTrue(tags.tagsOf(reused.id).get().isEmpty())
+    }
+
+    @Test
+    fun restoreAllGivesAFreshIdWhenAnEarlierNoteOfTheBatchTookTheOldId() {
+        val tags = TagRepository(db)
+        val tag = tags.getOrCreate("t").get()
+        val kept = repo.create(code("kept")).get()
+        val first = repo.create(code("first")).get()
+        val second = repo.create(code("second")).get()
+        tags.attach(second.id, tag.id).get()
+        repo.delete(first.id).get()
+        repo.delete(second.id).get()
+        val reused = repo.create(code("created meanwhile")).get()
+        assertEquals(first.id, reused.id)
+
+        val restored = repo.restoreAll(listOf(first to emptyList(), second to listOf(tag.id))).get()
+
+        assertEquals(listOf(first.uid, second.uid), restored.map { it.uid })
+        assertEquals("the first note's fresh id is the second note's old id", second.id, restored[0].id)
+        assertEquals(4, (restored.map { it.id } + kept.id + reused.id).toSet().size)
+        assertEquals(restored, listOf(first.uid, second.uid).map { repo.getByUid(it).get() })
+        assertEquals(second.copy(id = restored[1].id), restored[1])
+        assertEquals(listOf(tag), tags.tagsOf(restored[1].id).get())
+        assertEquals(reused, repo.get(reused.id).get())
+        assertEquals(kept, repo.get(kept.id).get())
+    }
+
+    @Test
     fun restoreWithATakenUidFails() {
         val a = repo.create(code("a")).get()
         val b = repo.create(code("b")).get()

@@ -177,9 +177,10 @@ class NoteRepository(
     fun restoreAll(deleted: List<Pair<Note, List<Long>>>): CompletableFuture<List<Note>> = database.submit { c ->
         c.autoCommit = false
         try {
-            for ((note, tagIds) in deleted) {
-                c.prepareStatement(RESTORE).use { s ->
+            val ids = deleted.map { (note, tagIds) ->
+                val id = c.prepareStatement(RESTORE, Statement.RETURN_GENERATED_KEYS).use { s ->
                     var i = 1
+                    s.setLong(i++, note.id)
                     s.setLong(i++, note.id)
                     s.setString(i++, note.uid)
                     s.setString(i++, note.kind.name)
@@ -198,16 +199,18 @@ class NoteRepository(
                     s.setLong(i++, note.createdAt)
                     s.setLong(i, note.updatedAt)
                     s.executeUpdate()
+                    s.generatedKeys.use { it.next(); it.getLong(1) }
                 }
                 c.prepareStatement("INSERT OR IGNORE INTO note_tag (note_id, tag_id) SELECT ?, id FROM tag WHERE id = ?").use { s ->
                     for (tagId in tagIds) {
-                        s.setLong(1, note.id)
+                        s.setLong(1, id)
                         s.setLong(2, tagId)
                         s.executeUpdate()
                     }
                 }
+                id
             }
-            val restored = deleted.map { (note, _) -> requireNotNull(findById(c, note.id)) }
+            val restored = ids.map { requireNotNull(findById(c, it)) }
             c.commit()
             restored
         } catch (e: Throwable) {
@@ -279,7 +282,7 @@ class NoteRepository(
             "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
         const val RESTORE = "INSERT INTO note (id, uid, kind, project, rel_path, class_name, start_line, end_line, snapshot, " +
             "status, title, body, ai_source, source_url, prompt, created_at, updated_at) " +
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+            "VALUES (CASE WHEN EXISTS (SELECT 1 FROM note WHERE id = ?) THEN NULL ELSE ? END,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
         const val UPDATE = "UPDATE note SET kind=?, project=?, rel_path=?, class_name=?, start_line=?, end_line=?, " +
             "snapshot=?, status=?, title=?, body=?, ai_source=?, source_url=?, prompt=?, updated_at=? WHERE id=? AND uid=?"
 

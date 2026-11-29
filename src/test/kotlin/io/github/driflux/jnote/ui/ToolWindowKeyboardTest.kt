@@ -16,6 +16,7 @@ import io.github.driflux.jnote.JNoteBundle
 import io.github.driflux.jnote.db.DatabasePaths
 import io.github.driflux.jnote.db.DatabaseService
 import io.github.driflux.jnote.db.NoteRepository
+import io.github.driflux.jnote.db.TagRepository
 import io.github.driflux.jnote.model.NewNote
 import io.github.driflux.jnote.model.Note
 import io.github.driflux.jnote.project.ProjectKeyService
@@ -196,6 +197,39 @@ class ToolWindowKeyboardTest : BasePlatformTestCase() {
         undo.actionPerformed(TestActionEvent.createTestEvent(undo), notification)
 
         awaitUntil("both restored") { repo.get(a.id).get() == a && repo.get(c.id).get() == c }
+    }
+
+    fun testUndoRestoresEveryNoteAndTagWhenANoteCreatedMeanwhileTookADeletedId() {
+        val shown = mutableListOf<Notification>()
+        project.messageBus.connect(testRootDisposable).subscribe(Notifications.TOPIC, object : Notifications {
+            override fun notify(notification: Notification) {
+                shown += notification
+            }
+        })
+        val tags = TagRepository(dbService.database)
+        val a = repo.create(NewNote.free("a")).get()
+        repo.create(NewNote.free("keep")).get()
+        val c = repo.create(NewNote.free("c"), listOf("x")).get()
+        val panel = newPanel()
+        awaitUntil("listed") { panel.list.model.size == 3 }
+        panel.list.selectedIndices = (0 until panel.list.model.size).filter { panel.list.model.getElementAt(it).title != "keep" }.toIntArray()
+
+        press(panel, KeyEvent.VK_DELETE)
+
+        awaitUntil("undo offered") { shown.isNotEmpty() }
+        val undo = shown.single().actions.single() as NotificationAction
+        val created = repo.create(NewNote.free("created meanwhile")).get()
+        assertEquals("SQLite gives the next note the deleted highest id", c.id, created.id)
+
+        undo.actionPerformed(TestActionEvent.createTestEvent(undo), shown.single())
+
+        awaitUntil("all listed") { (0 until panel.list.model.size).map { panel.list.model.getElementAt(it).title }.sorted() == listOf("a", "c", "created meanwhile", "keep") }
+        assertEquals(a, repo.get(a.id).get())
+        val restoredC = requireNotNull(repo.getByUid(c.uid).get())
+        assertEquals(c.copy(id = restoredC.id), restoredC)
+        assertEquals(listOf("x"), tags.tagsOf(restoredC.id).get().map { it.name })
+        assertEquals(created, repo.get(created.id).get())
+        assertEquals("no restore failure was reported", 1, shown.size)
     }
 
     fun testDeleteWhileTheShownRowIsStillBeingDraggedDoesNothing() {
