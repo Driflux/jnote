@@ -1,6 +1,6 @@
 # 0152. Make the pre-import backup owner-only on ACL file systems
 
-- Status: Proposed
+- Status: Superseded (0175)
 - Date: 2026-11-29
 - Issue: #152
 - PR: #161

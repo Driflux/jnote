@@ -1,6 +1,7 @@
 package io.github.driflux.jnote.ai
 
 import com.intellij.openapi.diagnostic.thisLogger
+import com.sun.nio.file.ExtendedOpenOption
 import io.github.driflux.jnote.db.COLUMNS
 import io.github.driflux.jnote.db.Database
 import io.github.driflux.jnote.db.toNote
@@ -16,8 +17,8 @@ import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.Paths
+import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.AclEntry
-import java.nio.file.attribute.AclEntryFlag
 import java.nio.file.attribute.AclEntryPermission
 import java.nio.file.attribute.AclEntryType
 import java.nio.file.attribute.AclFileAttributeView
@@ -80,16 +81,37 @@ private const val APPLICATION_ID_OFFSET = 68
 
 private const val BACKUP_MARKER = 0x4A4E
 
-internal fun restrictToOwner(folder: AclFileAttributeView?) {
-    val view = folder ?: return
+internal fun restrictToOwner(file: AclFileAttributeView?) {
+    val view = file ?: return
     view.acl = listOf(
         AclEntry.newBuilder()
             .setType(AclEntryType.ALLOW)
             .setPrincipal(view.owner)
             .setPermissions(EnumSet.allOf(AclEntryPermission::class.java))
-            .setFlags(AclEntryFlag.FILE_INHERIT, AclEntryFlag.DIRECTORY_INHERIT)
             .build(),
     )
+}
+
+private const val TEMP_PREFIX = "jnote-pre-import-"
+
+private fun createOwnerOnlyTempFile(folder: Path): Path {
+    if (Files.getFileAttributeView(folder, AclFileAttributeView::class.java) == null) return Files.createTempFile(folder, TEMP_PREFIX, ".tmp")
+    val file = folder.resolve("$TEMP_PREFIX${UUID.randomUUID()}.tmp")
+    val options = setOf(
+        StandardOpenOption.CREATE_NEW,
+        StandardOpenOption.WRITE,
+        ExtendedOpenOption.NOSHARE_READ,
+        ExtendedOpenOption.NOSHARE_WRITE,
+        ExtendedOpenOption.NOSHARE_DELETE,
+    )
+    val channel = Files.newByteChannel(file, options)
+    try {
+        channel.use { restrictToOwner(Files.getFileAttributeView(file, AclFileAttributeView::class.java)) }
+    } catch (e: Throwable) {
+        runCatching { Files.deleteIfExists(file) }.exceptionOrNull()?.let(e::addSuppressed)
+        throw e
+    }
+    return file
 }
 
 class BackupInTheWayException(val path: Path) : IOException("$path is not a JNote import backup")
@@ -167,11 +189,8 @@ class NoteImporter(
         if (file.isNullOrEmpty()) return
         val source = Paths.get(file)
         val backup = source.resolveSibling(backupName(source.fileName.toString()))
-        val work = Files.createTempDirectory(source.toAbsolutePath().parent, "jnote-pre-import-")
-        var partial: Path? = null
+        val partial = createOwnerOnlyTempFile(source.toAbsolutePath().parent)
         try {
-            restrictToOwner(Files.getFileAttributeView(work, AclFileAttributeView::class.java))
-            val file = Files.createTempFile(work, "backup-", ".tmp").also { partial = it }
             val config = SQLiteConfig().apply {
                 setReadOnly(true)
                 setBusyTimeout(Database.BUSY_TIMEOUT_MS)
@@ -179,30 +198,28 @@ class NoteImporter(
             val reader = JDBC().connect("jdbc:sqlite:$source", config.toProperties()) ?: error("sqlite-jdbc rejected $source")
             reader.use { r ->
                 r.prepareStatement("VACUUM INTO ?").use { s ->
-                    s.setString(1, file.toString())
+                    s.setString(1, partial.toString())
                     s.execute()
                 }
             }
-            val marker = backupMarker(sqliteHeader(file)!!.getInt(CHANGE_COUNTER_OFFSET) + 1)
-            JDBC().connect("jdbc:sqlite:$file", Properties())!!.use { w ->
+            val marker = backupMarker(sqliteHeader(partial)!!.getInt(CHANGE_COUNTER_OFFSET) + 1)
+            val markerConfig = SQLiteConfig().apply { setJournalMode(SQLiteConfig.JournalMode.MEMORY) }
+            JDBC().connect("jdbc:sqlite:$partial", markerConfig.toProperties())!!.use { w ->
                 w.createStatement().use { it.execute("PRAGMA application_id = $marker") }
             }
-            check(isReplaceableBackup(file)) { "the backup marker does not match the file it was written to" }
+            check(isReplaceableBackup(partial)) { "the backup marker does not match the file it was written to" }
             checkCanceled()
-            publish(file, backup)
+            publish(partial, backup)
         } finally {
-            removeWork(work, partial)
+            removeWork(partial)
         }
     }
 
-    private fun removeWork(work: Path, partial: Path?) {
-        val created = listOfNotNull(partial, partial?.resolveSibling(partial.fileName.toString() + "-journal"), work)
-        for (path in created) {
-            try {
-                Files.deleteIfExists(path)
-            } catch (e: IOException) {
-                thisLogger().warn("Cannot remove $path left by the pre-import backup", e)
-            }
+    private fun removeWork(partial: Path) {
+        try {
+            Files.deleteIfExists(partial)
+        } catch (e: IOException) {
+            thisLogger().warn("Cannot remove $partial left by the pre-import backup", e)
         }
     }
 

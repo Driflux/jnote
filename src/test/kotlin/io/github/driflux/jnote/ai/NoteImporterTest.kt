@@ -13,11 +13,13 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
+import java.nio.file.AccessDeniedException
 import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.Path
@@ -539,7 +541,7 @@ class NoteImporterTest {
         return listOf(AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(everyone).setPermissions(AclEntryPermission.READ_DATA).build())
     }
 
-    @Test fun restrictingAFolderToTheOwnerPassesTheEntryToNewFiles() {
+    @Test fun restrictingAFileToTheOwnerLeavesOnlyTheOwnerEntry() {
         val view = FakeAclView(me, inheritedRead())
 
         restrictToOwner(view)
@@ -548,7 +550,7 @@ class NoteImporterTest {
         assertEquals(AclEntryType.ALLOW, only.type())
         assertEquals(me, only.principal())
         assertEquals(AclEntryPermission.entries.toSet(), only.permissions())
-        assertEquals(setOf(AclEntryFlag.FILE_INHERIT, AclEntryFlag.DIRECTORY_INHERIT), only.flags())
+        assertEquals(emptySet<AclEntryFlag>(), only.flags())
     }
 
     @Test fun backupInAFolderThatSharesReadAccessIsReadableOnlyByTheOwner() {
@@ -575,31 +577,19 @@ class NoteImporterTest {
         assertEquals(AclEntryType.ALLOW, only.type())
     }
 
-    @Test fun cleanupRemovesOnlyWhatTheBackupCreated() {
-        val outside = Files.createDirectories(dir.resolve("outside")).resolve("keep.txt").also { Files.writeString(it, "keep") }
-        val probe = try {
-            Files.createSymbolicLink(dir.resolve("probe"), outside.parent)
-        } catch (e: UnsupportedOperationException) {
-            org.junit.Assume.assumeNoException(e)
-            return
-        } catch (e: java.io.IOException) {
-            org.junit.Assume.assumeNoException(e)
-            return
-        }
-        Files.delete(probe)
-        var work: Path? = null
-        val plantLink = {
-            if (work == null) {
-                work = Files.list(dir).use { s -> s.filter { Files.isDirectory(it) && it.fileName.toString().startsWith("jnote-pre-import-") }.findFirst().orElse(null) }
-                work?.let { Files.createSymbolicLink(it.resolve("link"), outside.parent) }
-            }
-        }
+    @Test fun backupWorksInAFolderThatAllowsFilesButNotSubfolders() {
+        assumeTrue(System.getProperty("os.name").startsWith("Mac"))
+        assumeTrue(ProcessBuilder("chmod", "+a", "everyone deny add_subdirectory", dir.toString()).start().waitFor() == 0)
+        try {
+            assertThrows(AccessDeniedException::class.java) { Files.createTempDirectory(dir, "probe") }
 
-        importer.importNow(listOf(FormatNote(uid = null, title = "x")), plantLink).get()
+            importer.importNow(listOf(FormatNote(uid = null, title = "x"))).get()
 
-        assertEquals("keep", Files.readString(outside))
-        assertEquals(listOf("x"), all().map { it.title })
-        assertTrue("a folder with a foreign entry is left in place", Files.isDirectory(work!!))
+            assertEquals(listOf("x"), all().map { it.title })
+            assertTrue("the backup was published", isReplaceableBackup(dir.resolve("jnote.pre-import.bak")))
+        } finally {
+            ProcessBuilder("chmod", "-N", dir.toString()).start().waitFor()
+        }
     }
 
     @Test fun backupIsTheStateRightBeforeThisImportEvenWhenAnotherProcessWroteMeanwhile() {
