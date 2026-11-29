@@ -220,12 +220,10 @@ class NoteImporter(
     }
 
     private fun removeWork(partial: Path) {
-        for (path in listOf(partial, partial.resolveSibling(partial.fileName.toString() + "-journal"))) {
-            try {
-                Files.deleteIfExists(path)
-            } catch (e: IOException) {
-                thisLogger().warn("Cannot remove $path left by the pre-import backup", e)
-            }
+        try {
+            Files.deleteIfExists(partial)
+        } catch (e: IOException) {
+            thisLogger().warn("Cannot remove $partial left by the pre-import backup", e)
         }
     }
 
