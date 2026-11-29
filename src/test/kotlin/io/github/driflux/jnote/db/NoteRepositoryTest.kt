@@ -429,6 +429,7 @@ class NoteRepositoryTest {
         val restored = repo.restoreAll(listOf(first to emptyList(), second to listOf(tag.id))).get()
 
         assertEquals(listOf(first.uid, second.uid), restored.map { it.uid })
+        assertEquals("the first note's fresh id is the second note's old id", second.id, restored[0].id)
         assertEquals(4, (restored.map { it.id } + kept.id + reused.id).toSet().size)
         assertEquals(restored, listOf(first.uid, second.uid).map { repo.getByUid(it).get() })
         assertEquals(second.copy(id = restored[1].id), restored[1])
