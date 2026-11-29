@@ -141,6 +141,29 @@ class NoteDeletionTest {
     }
 
     @Test
+    fun undoOfSeveralNotesRestoresThemAllWhenANewNoteTookADeletedId() {
+        val a = notes.create(NewNote.code("p", "src/A.kt", 1, 2, "a")).get()
+        val kept = notes.create(NewNote.free("kept")).get()
+        val b = notes.create(NewNote.free("b")).get()
+        val tag = tags.getOrCreate("x").get()
+        tags.attach(b.id, tag.id).get()
+        val deleted = deletion.delete(listOf(a.uid, b.uid)).get()
+        val created = notes.create(NewNote.free("created during the undo window")).get()
+        assertEquals("SQLite gives the next note the deleted highest id", b.id, created.id)
+
+        val restored = deletion.undo(deleted).get()
+
+        assertEquals(listOf(a.uid, b.uid), restored.map { it.uid })
+        assertEquals(a, notes.get(a.id).get())
+        val restoredB = requireNotNull(notes.getByUid(b.uid).get())
+        assertEquals(b.copy(id = restoredB.id), restoredB)
+        assertEquals(listOf(tag), tags.tagsOf(restoredB.id).get())
+        assertEquals(created, notes.get(created.id).get())
+        assertTrue(tags.tagsOf(created.id).get().isEmpty())
+        assertEquals(kept, notes.get(kept.id).get())
+    }
+
+    @Test
     fun aStaleNoteWhoseIdWasReusedDeletesNothing() {
         val stale = notes.create(NewNote.free("deleted elsewhere")).get()
         notes.delete(stale.id).get()

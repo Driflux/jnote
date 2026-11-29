@@ -394,6 +394,26 @@ class NoteRepositoryTest {
     }
 
     @Test
+    fun restoreGivesAFreshIdWhenAnotherNoteTookTheOldId() {
+        val tags = TagRepository(db)
+        val tag = tags.getOrCreate("t").get()
+        val created = repo.create(code("deleted")).get()
+        tags.attach(created.id, tag.id).get()
+        repo.delete(created.id).get()
+        val reused = repo.create(code("created meanwhile")).get()
+        assertEquals("SQLite gives the next note the deleted highest id", created.id, reused.id)
+
+        val restored = repo.restore(created, listOf(tag.id)).get()
+
+        assertNotEquals(created.id, restored.id)
+        assertEquals(created.copy(id = restored.id), restored)
+        assertEquals(restored, repo.getByUid(created.uid).get())
+        assertEquals(listOf(tag), tags.tagsOf(restored.id).get())
+        assertEquals(reused, repo.get(reused.id).get())
+        assertTrue(tags.tagsOf(reused.id).get().isEmpty())
+    }
+
+    @Test
     fun restoreWithATakenUidFails() {
         val a = repo.create(code("a")).get()
         val b = repo.create(code("b")).get()
