@@ -107,8 +107,9 @@ private fun createOwnerOnlyTempFile(folder: Path): Path {
         ExtendedOpenOption.NOSHARE_WRITE,
         ExtendedOpenOption.NOSHARE_DELETE,
     )
+    val channel = Files.newByteChannel(file, options)
     try {
-        Files.newByteChannel(file, options).use { restrictToOwner(Files.getFileAttributeView(file, AclFileAttributeView::class.java)) }
+        channel.use { restrictToOwner(Files.getFileAttributeView(file, AclFileAttributeView::class.java)) }
     } catch (e: Throwable) {
         runCatching { Files.deleteIfExists(file) }.exceptionOrNull()?.let(e::addSuppressed)
         throw e
@@ -205,7 +206,9 @@ class NoteImporter(
                 }
             }
             val marker = backupMarker(sqliteHeader(partial)!!.getInt(CHANGE_COUNTER_OFFSET) + 1)
-            JDBC().connect("jdbc:sqlite:$partial", Properties())!!.use { w ->
+            // 저널을 메모리에 둬서 DB 폴더의 ACL을 상속하는 -journal 파일을 만들지 않는다
+            val markerConfig = SQLiteConfig().apply { setJournalMode(SQLiteConfig.JournalMode.MEMORY) }
+            JDBC().connect("jdbc:sqlite:$partial", markerConfig.toProperties())!!.use { w ->
                 w.createStatement().use { it.execute("PRAGMA application_id = $marker") }
             }
             check(isReplaceableBackup(partial)) { "the backup marker does not match the file it was written to" }
