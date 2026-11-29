@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-29
 - Issue: #175
-- PR: #PRNUM
+- PR: #177
 
 ## Context
 ADR 0152 made the pre-import backup owner-only on ACL file systems. `NoteImporter.backup()` created a private work folder next to the database with `Files.createTempDirectory`, narrowed the folder's ACL to its owner, and created the temp file inside it. NTFS separates the right to create files in a folder from the right to create subfolders. In a database folder that grants only the first, `createTempDirectory` fails and every import stops, although the backup before ADR 0152 worked there. ADR 0152 left this open, together with a second gap: another user could open a handle on the work folder before its ACL was narrowed.
