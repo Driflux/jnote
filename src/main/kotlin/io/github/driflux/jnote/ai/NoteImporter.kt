@@ -94,12 +94,9 @@ internal fun restrictToOwner(file: AclFileAttributeView?) {
 
 private const val TEMP_PREFIX = "jnote-pre-import-"
 
-/** DB 폴더에 하위 폴더 없이 소유자만 열 수 있는 빈 임시 파일을 만든다. */
 private fun createOwnerOnlyTempFile(folder: Path): Path {
-    // ACL 뷰가 없으면(macOS, Linux) JDK가 rw------- 로 만든다
     if (Files.getFileAttributeView(folder, AclFileAttributeView::class.java) == null) return Files.createTempFile(folder, TEMP_PREFIX, ".tmp")
     val file = folder.resolve("$TEMP_PREFIX${UUID.randomUUID()}.tmp")
-    // 공유를 막은 핸들을 쥔 채 ACL을 좁힌다. 폴더에서 상속된 읽기 권한으로 그 사이에 데이터 핸들을 열 수 없다
     val options = setOf(
         StandardOpenOption.CREATE_NEW,
         StandardOpenOption.WRITE,
@@ -206,7 +203,6 @@ class NoteImporter(
                 }
             }
             val marker = backupMarker(sqliteHeader(partial)!!.getInt(CHANGE_COUNTER_OFFSET) + 1)
-            // 저널을 메모리에 둬서 DB 폴더의 ACL을 상속하는 -journal 파일을 만들지 않는다
             val markerConfig = SQLiteConfig().apply { setJournalMode(SQLiteConfig.JournalMode.MEMORY) }
             JDBC().connect("jdbc:sqlite:$partial", markerConfig.toProperties())!!.use { w ->
                 w.createStatement().use { it.execute("PRAGMA application_id = $marker") }
