@@ -177,10 +177,11 @@ class NoteRepository(
     fun restoreAll(deleted: List<Pair<Note, List<Long>>>): CompletableFuture<List<Note>> = database.submit { c ->
         c.autoCommit = false
         try {
-            for ((note, tagIds) in deleted) {
-                c.prepareStatement(RESTORE).use { s ->
+            val ids = deleted.map { (note, tagIds) ->
+                // 삭제 뒤 만든 노트가 옛 id 를 받았으면(가장 큰 id 재사용) 새 id 로 복원한다. 같은 uid 가 남아 있으면 uid 제약으로 실패한다.
+                val id = c.prepareStatement(RESTORE, Statement.RETURN_GENERATED_KEYS).use { s ->
                     var i = 1
-                    s.setLong(i++, note.id)
+                    s.setObject(i++, note.id.takeIf { findById(c, it) == null })
                     s.setString(i++, note.uid)
                     s.setString(i++, note.kind.name)
                     s.setString(i++, note.project)
@@ -198,16 +199,18 @@ class NoteRepository(
                     s.setLong(i++, note.createdAt)
                     s.setLong(i, note.updatedAt)
                     s.executeUpdate()
+                    s.generatedKeys.use { it.next(); it.getLong(1) }
                 }
                 c.prepareStatement("INSERT OR IGNORE INTO note_tag (note_id, tag_id) SELECT ?, id FROM tag WHERE id = ?").use { s ->
                     for (tagId in tagIds) {
-                        s.setLong(1, note.id)
+                        s.setLong(1, id)
                         s.setLong(2, tagId)
                         s.executeUpdate()
                     }
                 }
+                id
             }
-            val restored = deleted.map { (note, _) -> requireNotNull(findById(c, note.id)) }
+            val restored = ids.map { requireNotNull(findById(c, it)) }
             c.commit()
             restored
         } catch (e: Throwable) {
