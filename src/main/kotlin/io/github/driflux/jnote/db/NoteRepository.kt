@@ -280,8 +280,6 @@ class NoteRepository(
         const val INSERT = "INSERT INTO note (uid, kind, project, rel_path, class_name, start_line, end_line, snapshot, " +
             "status, title, body, ai_source, source_url, prompt, created_at, updated_at) " +
             "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
-        // 삭제 뒤 만든 노트가 옛 id 를 받았으면(가장 큰 id 재사용) 새 id 로 복원한다. 같은 uid 가 남아 있으면 uid 제약으로 실패한다.
-        // 점유 확인을 INSERT 안에 두어 트랜잭션이 읽기로 시작하지 않게 한다(WAL 에서 읽은 뒤 쓰기로 올리면 SQLITE_BUSY_SNAPSHOT).
         const val RESTORE = "INSERT INTO note (id, uid, kind, project, rel_path, class_name, start_line, end_line, snapshot, " +
             "status, title, body, ai_source, source_url, prompt, created_at, updated_at) " +
             "VALUES (CASE WHEN EXISTS (SELECT 1 FROM note WHERE id = ?) THEN NULL ELSE ? END,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
