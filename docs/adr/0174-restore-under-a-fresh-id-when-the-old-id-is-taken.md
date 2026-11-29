@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-29
 - Issue: #174
-- PR: TBD
+- PR: #176
 
 ## Context
 `note.id` is `INTEGER PRIMARY KEY` without `AUTOINCREMENT`, so SQLite gives a new note the highest id plus one. After the newest note is deleted, the next note created gets that note's id. Delete shows an undo notification for 8 seconds (intent.md section 4), and a note created in that window, for example from the gutter "+" or an AI import, can take the id of a deleted note.
