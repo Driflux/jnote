@@ -414,6 +414,30 @@ class NoteRepositoryTest {
     }
 
     @Test
+    fun restoreAllGivesAFreshIdWhenAnEarlierNoteOfTheBatchTookTheOldId() {
+        val tags = TagRepository(db)
+        val tag = tags.getOrCreate("t").get()
+        val kept = repo.create(code("kept")).get()
+        val first = repo.create(code("first")).get()
+        val second = repo.create(code("second")).get()
+        tags.attach(second.id, tag.id).get()
+        repo.delete(first.id).get()
+        repo.delete(second.id).get()
+        val reused = repo.create(code("created meanwhile")).get()
+        assertEquals(first.id, reused.id)
+
+        val restored = repo.restoreAll(listOf(first to emptyList(), second to listOf(tag.id))).get()
+
+        assertEquals(listOf(first.uid, second.uid), restored.map { it.uid })
+        assertEquals(4, (restored.map { it.id } + kept.id + reused.id).toSet().size)
+        assertEquals(restored, listOf(first.uid, second.uid).map { repo.getByUid(it).get() })
+        assertEquals(second.copy(id = restored[1].id), restored[1])
+        assertEquals(listOf(tag), tags.tagsOf(restored[1].id).get())
+        assertEquals(reused, repo.get(reused.id).get())
+        assertEquals(kept, repo.get(kept.id).get())
+    }
+
+    @Test
     fun restoreWithATakenUidFails() {
         val a = repo.create(code("a")).get()
         val b = repo.create(code("b")).get()
